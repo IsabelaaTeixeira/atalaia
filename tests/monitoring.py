@@ -1,4 +1,4 @@
-"""Breaks the database and follows the failure: metric, a single notification, runbook, trace.
+"""Breaks the database and follows the failure: metric, a single notification, runbook, trace, logs.
 
 Run with `make monitoring-test`, with the environment of `make monitoring-up` running.
 """
@@ -30,6 +30,17 @@ def get(url: str, **parameters: str):
 
 def query(expression: str) -> list[dict]:
     return get(f"{PROMETHEUS}/api/v1/query", query=expression)["data"]["result"]
+
+
+def logs(selector: str, start: int | None = None) -> list[dict]:
+    """The lines since `start`, or of the last 15 minutes. Each one is its labels and metadata, plus the text."""
+    found = get(
+        f"{GRAFANA}/api/datasources/proxy/uid/loki/loki/api/v1/query_range",
+        query=selector,
+        start=str(start or time.time_ns() - 15 * 60 * 10**9),
+        limit="100",
+    )["data"]["result"]
+    return [stream["stream"] | {"line": text} for stream in found for _, text in stream["values"]]
 
 
 def pay() -> int:
@@ -80,15 +91,41 @@ class Monitoring(unittest.TestCase):
             set(measured), {"payments-api-availability", "payments-api-latency", "payment-queue-time"}
         )
         self.assertEqual(measured["payments-api-availability"], 0)
+        for slo, ratio in measured.items():
+            self.assertTrue(0 <= ratio <= 1, f"{slo} counts something twice: {ratio}")
         self.assertTrue(query('payments_pending_age_seconds{job="payments-api"}'))
 
-    def test_2_every_panel_of_the_dashboard_has_data(self):
+    def test_2_the_logs_of_a_payment_come_from_both_services_and_share_one_trace(self):
+        self.assertEqual(pay(), 201)
+
+        def last_payment():
+            created = logs('{service_name="payments-api"} |= "payment created"')
+            for trace in {line["trace_id"] for line in created}:
+                found = logs(f'{{service_name=~".+"}} | trace_id="{trace}"')
+                if len(found) >= 3:
+                    return found
+            return None
+
+        found = wait_for("a payment with its three log lines", last_payment, 30)
+        self.assertEqual(
+            {(line["service_name"], line["line"]) for line in found},
+            {
+                ("payments-api", "payment created"),
+                ("authorizer", "payment authorized"),
+                ("payments-api", "payment decided"),
+            },
+        )
+        self.assertEqual(len({line["payment_id"] for line in found}), 1)
+        self.assertEqual({line["detected_level"] for line in found}, {"info"})
+        self.assertEqual({line["deployment_environment_name"] for line in found}, {"local"})
+
+    def test_3_every_panel_of_the_dashboard_has_data(self):
         dashboard = get(f"{GRAFANA}/api/dashboards/uid/payments")["dashboard"]
         targets = [
             (panel["title"], target["expr"])
             for panel in dashboard["panels"]
             for target in panel.get("targets", [])
-            if "expr" in target
+            if "expr" in target and panel["type"] != "logs"
         ]
         self.assertGreaterEqual(len(targets), 7)
         for title, expression in targets:
@@ -97,7 +134,22 @@ class Monitoring(unittest.TestCase):
             with self.subTest(panel=title):
                 self.assertTrue(query(expression), expression)
 
-    def test_3_an_outage_sends_one_notification_that_leads_to_the_trace(self):
+    def test_4_without_the_collector_payments_go_on_and_no_log_is_lost(self):
+        compose("stop", "collector")
+        self.addCleanup(compose, "start", "collector")
+        start = time.time_ns()
+        for _ in range(3):
+            self.assertEqual(pay(), 201)
+            time.sleep(1)  # one delivery for each line, because the first one after a cut is the one at risk
+        compose("start", "collector")
+
+        def decided():
+            lines = logs('{service_name="payments-api"} |= "payment decided"', start)
+            return len(lines) == 3
+
+        wait_for("the three decisions in the logs", decided)
+
+    def test_5_an_outage_sends_one_notification_that_leads_to_the_trace_and_the_logs(self):
         # A counter that starts with the process hides this problem while the process is new.
         wait_for("payments-api running for longer than the window", lambda: self.age() > 45)
         compose("stop", "db")
@@ -135,6 +187,14 @@ class Monitoring(unittest.TestCase):
             get(f"{GRAFANA}/api/datasources/proxy/uid/tempo/api/traces/{traces[0]['traceID']}")
         )
         self.assertIn("exception", trace, "the trace must show what went wrong")
+
+        # The same query as the logs panel
+        [panel] = [p for p in get(f"{GRAFANA}/api/dashboards/uid/payments")["dashboard"]["panels"] if p["type"] == "logs"]
+        lines = wait_for("a log line with the error", lambda: logs(panel["targets"][0]["expr"]))
+        failed = [line for line in lines if line["line"] == "request failed"]
+        self.assertTrue(failed, lines)
+        self.assertTrue(failed[0]["error"], "the log must say what went wrong")
+        self.assertRegex(failed[0]["trace_id"], "^[0-9a-f]{32}$")
 
 
 if __name__ == "__main__":

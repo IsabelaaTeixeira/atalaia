@@ -55,13 +55,13 @@ services-down: ## Stop the services and erase their data
 .PHONY: rules-test monitoring-up monitoring-test monitoring-down
 MONITORING := $(SERVICES) -f local/monitoring.yaml
 
-monitoring-up: ## Run both services with metrics, traces, alerts and dashboards
+monitoring-up: ## Run both services with metrics, traces, logs, alerts and dashboards
 	docker image inspect $(PAYMENTS_API_IMAGE) >/dev/null 2>&1 || docker build -t $(PAYMENTS_API_IMAGE) \
 		https://github.com/IsabelaaTeixeira/atalaia-payments-api.git#$(PAYMENTS_COMMIT)
 	$(MONITORING) up -d --wait
 	@echo "Dashboard: http://localhost:3000"
 
-monitoring-test: ## Break the database and follow the failure from the alert to the trace
+monitoring-test: ## Break the database and follow the failure from the alert to the trace and the logs
 	python3 tests/monitoring.py
 
 monitoring-down: ## Stop everything and erase the data
