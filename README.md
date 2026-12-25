@@ -39,6 +39,8 @@ Run `make` to see every command.
 | Path | Contents |
 |---|---|
 | `terraform/00-base` | Permanent base: remote state, GitHub access through OIDC and budget |
+| `terraform/10-network` | Temporary network: three zones, private nodes, one NAT gateway |
+| `terraform/20-cluster` | Temporary EKS cluster with Karpenter. Written and tested offline, not applied yet |
 | `local` | Local environments: Docker Compose with both example services, and a Kubernetes cluster |
 | `tests` | End-to-end tests |
 | `charts/service` | Helm chart used by every service. See its [examples](charts/service/examples) |

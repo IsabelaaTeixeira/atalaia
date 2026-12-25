@@ -1,0 +1,10 @@
+# Copy to backend.tf once terraform/00-base has created the bucket.
+terraform {
+  backend "s3" {
+    bucket       = "atalaia-state-ACCOUNT_ID"
+    key          = "20-cluster/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}

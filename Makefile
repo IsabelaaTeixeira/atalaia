@@ -1,5 +1,9 @@
 .DEFAULT_GOAL := help
 BASE := terraform/00-base
+LAYERS := $(wildcard terraform/*-*)
+
+# One copy of each provider for every layer. The AWS provider alone takes almost 800 MB.
+export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.terraform/plugins
 
 include local/images.mk
 SERVICES := docker compose -f local/compose.yaml
@@ -14,12 +18,16 @@ setup: ## Install the checks that run before each commit
 
 check: ## Run formatting, secret scanning and Terraform validation
 	pre-commit run --all-files
-	terraform -chdir=$(BASE) init -backend=false -input=false >/dev/null
-	terraform -chdir=$(BASE) validate
+	@mkdir -p $(TF_PLUGIN_CACHE_DIR)
+	@for layer in $(LAYERS); do echo "== $$layer"; \
+		terraform -chdir=$$layer init -backend=false -input=false >/dev/null && \
+		terraform -chdir=$$layer validate || exit 1; done
 
-test: ## Test the base without reaching AWS
-	terraform -chdir=$(BASE) init -backend=false -input=false >/dev/null
-	terraform -chdir=$(BASE) test
+test: ## Test every Terraform layer without reaching AWS
+	@mkdir -p $(TF_PLUGIN_CACHE_DIR)
+	@for layer in $(LAYERS); do echo "== $$layer"; \
+		terraform -chdir=$$layer init -backend=false -input=false >/dev/null && \
+		terraform -chdir=$$layer test || exit 1; done
 
 services-up: ## Run both services with Docker Compose
 	docker image inspect $(PAYMENTS_API_IMAGE) >/dev/null 2>&1 || docker build -t $(PAYMENTS_API_IMAGE) \
