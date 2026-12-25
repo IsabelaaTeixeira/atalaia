@@ -1,0 +1,25 @@
+# One problem, one notification. Without a receiver configured, alerts stay only in the
+# Alertmanager page. The investigating agent of phase 9A will be the first receiver.
+route:
+  receiver: none
+  group_by: [service]
+  group_wait: 10s # time for related alerts to arrive together
+  group_interval: 5m
+  repeat_interval: 4h
+
+inhibit_rules:
+  # Failing requests are usually slow too. The failure explains the slowness.
+  - source_matchers: [alertname = ErrorBudgetBurn, slo =~ ".+-availability"]
+    target_matchers: [slo =~ ".+-latency"]
+    equal: [service]
+  # Whoever was called does not need a ticket about the same objective.
+  - source_matchers: [alertname = ErrorBudgetBurn]
+    target_matchers: [alertname = ErrorBudgetSlowBurn]
+    equal: [slo]
+  # Without the database, the service stops reporting and payments stop as well.
+  - source_matchers: [alertname = ErrorBudgetBurn, slo =~ ".+-availability"]
+    target_matchers: [alertname =~ "PaymentsStuck|PaymentsUnknown"]
+    equal: [service]
+
+receivers:
+  - name: none
