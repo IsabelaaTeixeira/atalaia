@@ -48,11 +48,11 @@ make services-test   # aprovação, recusa, repetição, rastro e queda da fila
 make services-down
 ```
 
-Para ver métricas, rastros, alertas e o painel, que usam cerca de 600 MB de memória no total:
+Para ver métricas, rastros, logs, alertas e o painel, que usam cerca de 700 MB de memória no total:
 
 ```bash
 make monitoring-up     # painel em http://localhost:3000
-make monitoring-test   # derruba o banco e segue a falha do alerta até o rastro
+make monitoring-test   # derruba o banco e segue a falha do alerta até o rastro e os logs
 make monitoring-down
 ```
 
