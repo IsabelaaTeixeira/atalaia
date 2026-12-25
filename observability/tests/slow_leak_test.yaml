@@ -1,0 +1,25 @@
+# Apart from the other tests because it covers days, so it evaluates less often.
+rule_files: [/rules/slo.yaml]
+evaluation_interval: 10m
+
+tests:
+  - name: a slow leak opens a ticket instead of paging
+    interval: 10m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      # 0.2% of errors: twice the allowed pace
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="201"}
+        values: 0+998x600
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="500"}
+        values: 0+2x600
+    alert_rule_test:
+      - { eval_time: 80h, alertname: ErrorBudgetBurn, exp_alerts: [] }
+      - eval_time: 80h
+        alertname: ErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: { slo: payments-api-availability, service: payments-api, severity: ticket }
+            exp_annotations:
+              summary: payments-api-availability is losing its error budget slowly
+              description: At this pace the budget of 30 days ends before the 30 days do.
+              dashboard: https://grafana.example/d/payments
+              runbook: https://github.com/IsabelaaTeixeira/atalaia/blob/main/docs/runbooks/error-budget-burn.md

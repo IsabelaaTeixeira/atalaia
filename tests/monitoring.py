@@ -1,0 +1,131 @@
+"""Breaks the database and follows the failure: metric, a single notification, runbook, trace.
+
+Run with `make monitoring-test`, with the environment of `make monitoring-up` running.
+"""
+
+import json
+import subprocess
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+API = "http://127.0.0.1:8080"
+PROMETHEUS = "http://127.0.0.1:9090"
+ALERTMANAGER = "http://127.0.0.1:9093"
+GRAFANA = "http://127.0.0.1:3000"
+COMPOSE = ["docker", "compose", "-f", "local/compose.yaml", "-f", "local/monitoring.yaml"]
+
+
+def get(url: str, **parameters: str):
+    if parameters:
+        url += "?" + urllib.parse.urlencode(parameters)
+    with urllib.request.urlopen(url, timeout=10) as response:
+        return json.load(response)
+
+
+def query(expression: str) -> list[dict]:
+    return get(f"{PROMETHEUS}/api/v1/query", query=expression)["data"]["result"]
+
+
+def pay() -> int:
+    body = json.dumps(
+        {"amount_cents": 1000, "currency": "BRL", "payer_id": "payer-1", "merchant_id": "merchant-1"}
+    )
+    request = urllib.request.Request(
+        f"{API}/v1/payments",
+        body.encode(),
+        {"Content-Type": "application/json", "Idempotency-Key": str(uuid.uuid4())},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def wait_for(description: str, check, seconds: int = 60):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if result := check():
+            return result
+        time.sleep(1)
+    raise AssertionError(f"{description} did not happen within {seconds} s")
+
+
+def compose(*arguments: str) -> None:
+    subprocess.run([*COMPOSE, *arguments], cwd=ROOT, check=True, capture_output=True)
+
+
+class Monitoring(unittest.TestCase):
+    def test_1_healthy_traffic_reaches_every_objective(self):
+        for _ in range(20):
+            self.assertEqual(pay(), 201)
+
+        def all_measured():
+            found = {r["metric"]["slo"]: float(r["value"][1]) for r in query("slo:error_ratio:rate5m")}
+            return found if len(found) == 3 and "NaN" not in map(str, found.values()) else None
+
+        measured = wait_for("a value for the three objectives", all_measured)
+        self.assertEqual(
+            set(measured), {"payments-api-availability", "payments-api-latency", "payment-queue-time"}
+        )
+        self.assertEqual(measured["payments-api-availability"], 0)
+        self.assertTrue(query('payments_pending_age_seconds{job="payments-api"}'))
+
+    def test_2_every_panel_of_the_dashboard_has_data(self):
+        dashboard = get(f"{GRAFANA}/api/dashboards/uid/payments")["dashboard"]
+        targets = [
+            (panel["title"], target["expr"])
+            for panel in dashboard["panels"]
+            for target in panel.get("targets", [])
+            if "expr" in target
+        ]
+        self.assertGreaterEqual(len(targets), 7)
+        for title, expression in targets:
+            for variable, value in {"$__rate_interval": "1m", "$__range": "5m"}.items():
+                expression = expression.replace(variable, value)
+            with self.subTest(panel=title):
+                self.assertTrue(query(expression), expression)
+
+    def test_3_an_outage_sends_one_notification_that_leads_to_the_trace(self):
+        compose("stop", "db")
+        self.addCleanup(compose, "start", "db")
+        failures = [pay() for _ in range(10)]
+        self.assertTrue(all(status >= 500 for status in failures), failures)
+
+        def groups():
+            return get(f"{ALERTMANAGER}/api/v2/alerts/groups", inhibited="false", silenced="false")
+
+        wait_for("an alert", groups)
+        time.sleep(15)  # enough for any other alert of the same failure to arrive
+        found = groups()
+        names = [a["labels"]["alertname"] for g in found for a in g["alerts"]]
+        self.assertEqual(names, ["ErrorBudgetBurn"])
+        [alert] = found[0]["alerts"]
+        self.assertEqual(alert["labels"]["slo"], "payments-api-availability")
+
+        runbook = alert["annotations"]["runbook"].split("/blob/main/")[1]
+        self.assertTrue((ROOT / runbook).is_file(), f"{runbook} does not exist")
+        self.assertEqual(alert["annotations"]["dashboard"], "http://localhost:3000/d/payments")
+
+        # The same query as the "Recent errors" panel
+        traces = wait_for(
+            "a trace with the error",
+            lambda: get(
+                f"{GRAFANA}/api/datasources/proxy/uid/tempo/api/search",
+                q='{resource.service.name="payments-api" && status=error}',
+            ).get("traces"),
+        )
+        trace = json.dumps(
+            get(f"{GRAFANA}/api/datasources/proxy/uid/tempo/api/traces/{traces[0]['traceID']}")
+        )
+        self.assertIn("exception", trace, "the trace must show what went wrong")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

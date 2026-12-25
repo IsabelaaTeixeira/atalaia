@@ -6,6 +6,7 @@ LAYERS := $(wildcard terraform/*-*)
 export TF_PLUGIN_CACHE_DIR := $(CURDIR)/.terraform/plugins
 
 include local/images.mk
+PROMETHEUS_IMAGE := prom/prometheus:v3.17.0
 SERVICES := docker compose -f local/compose.yaml
 
 .PHONY: help setup check test services-up services-test services-logs services-down base-plan base-apply
@@ -42,6 +43,28 @@ services-logs: ## Show the logs of the services
 
 services-down: ## Stop the services and erase their data
 	$(SERVICES) down -v
+
+.PHONY: rules-test monitoring-up monitoring-test monitoring-down
+MONITORING := $(SERVICES) -f local/monitoring.yaml
+
+monitoring-up: ## Run both services with metrics, traces, alerts and dashboards
+	docker image inspect $(PAYMENTS_API_IMAGE) >/dev/null 2>&1 || docker build -t $(PAYMENTS_API_IMAGE) \
+		https://github.com/IsabelaaTeixeira/atalaia-payments-api.git#$(PAYMENTS_COMMIT)
+	$(MONITORING) up -d --wait
+	@echo "Dashboard: http://localhost:3000"
+
+monitoring-test: ## Break the database and follow the failure from the alert to the trace
+	python3 tests/monitoring.py
+
+monitoring-down: ## Stop everything and erase the data
+	$(MONITORING) down -v
+
+PROMTOOL := docker run --rm -v $(CURDIR)/observability:/observability:ro -v $(CURDIR)/observability/rules:/rules:ro \
+	--entrypoint promtool $(PROMETHEUS_IMAGE)
+
+rules-test: ## Test the alerts against invented failures
+	$(PROMTOOL) check rules /rules/slo.yaml /rules/payments.yaml
+	$(PROMTOOL) test rules /observability/tests/slo_test.yaml /observability/tests/slow_leak_test.yaml
 
 base-plan: ## Show what would change on AWS (requires login)
 	terraform -chdir=$(BASE) init -input=false
