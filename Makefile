@@ -7,7 +7,7 @@ SERVICES := docker compose -f local/compose.yaml
 .PHONY: help setup check test services-up services-test services-logs services-down base-plan base-apply
 
 help: ## List the commands
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
 setup: ## Install the checks that run before each commit
 	pre-commit install
