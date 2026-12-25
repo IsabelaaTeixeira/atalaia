@@ -18,5 +18,8 @@ env:
   QUEUE_URL: https://sqs.us-east-1.amazonaws.com/111122223333/payments
 secretEnv:
   DATABASE_URL: { name: payments-db-app, key: uri }
+network:
+  connectTo:
+    - { labels: { cnpg.io/cluster: payments-db }, port: 5432 }
 migration:
   args: [migrate]

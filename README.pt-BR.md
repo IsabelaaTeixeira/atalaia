@@ -48,19 +48,19 @@ make services-test   # aprovação, recusa, repetição, rastro e queda da fila
 make services-down
 ```
 
-Para ver métricas, rastros, alertas e o painel, que usam cerca de 600 MB de memória no total:
+Para ver métricas, rastros, logs, alertas e o painel, que usam cerca de 700 MB de memória no total:
 
 ```bash
 make monitoring-up     # painel em http://localhost:3000
-make monitoring-test   # derruba o banco e segue a falha do alerta até o rastro
+make monitoring-test   # derruba o banco e segue a falha do alerta até o rastro e os logs
 make monitoring-down
 ```
 
 Para rodar a plataforma em um Kubernetes local, com o Argo CD instalando tudo a partir do [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
 
 ```bash
-make local        # precisa de cerca de 2 GB de memória livre, além de k3d, kubectl e helm
-make local-test   # um pagamento, sincronia com o Git e privilégios recusados
+make local        # precisa de 2,5 GB de memória livre, além de k3d, kubectl e helm
+make local-test   # um pagamento, sincronia com o Git, políticas e regras de rede
 make local-stop   # libera a memória; make local-start retoma
 ```
 

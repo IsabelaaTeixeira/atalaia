@@ -61,3 +61,24 @@ securityContext:
 {{- define "service.minReplicas" -}}
 {{- if .Values.autoscaling.enabled }}{{ .Values.autoscaling.min }}{{ else }}{{ .Values.replicas }}{{ end }}
 {{- end }}
+
+{{- define "service.egress" -}}
+egress:
+  - to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+    ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+  {{- range .Values.network.connectTo }}
+  - to:
+      - podSelector:
+          matchLabels:
+            {{- toYaml .labels | nindent 12 }}
+        {{- with .namespace }}
+        namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: {{ . }}
+        {{- end }}
+    ports: [{ protocol: TCP, port: {{ .port }} }]
+  {{- end }}
+{{- end }}

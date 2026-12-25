@@ -14,7 +14,8 @@ spec:
   backoffLimit: 6
   template:
     metadata:
-      labels:
+      labels: # without the instance, so the Service never sends requests here
+        app.kubernetes.io/name: {{ .Release.Name }}
         app.kubernetes.io/component: migration
         atalaia/team: {{ .Values.team }}
     spec:
