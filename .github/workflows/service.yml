@@ -1,0 +1,99 @@
+# Pipeline shared by every service. A service calls it like this:
+#
+#   jobs:
+#     ci:
+#       uses: IsabelaaTeixeira/atalaia/.github/workflows/service.yml@<commit>
+#       with: { language: go }
+#       permissions: { contents: read, packages: write }
+#
+# The service needs a Makefile with the targets `deps` and `test`, and a Dockerfile
+# that accepts VERSION. Every merge to main publishes ghcr.io/<repository>:<commit>.
+name: service
+
+on:
+  workflow_call:
+    inputs:
+      language:
+        description: go or python
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check the language
+        env:
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          case "$LANGUAGE" in
+            go|python) ;;
+            *) echo "::error::language must be go or python, not '$LANGUAGE'"; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: inputs.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - if: inputs.language == 'go'
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        with:
+          version: v2.16.0
+
+      - if: inputs.language == 'python'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.7
+      - if: inputs.language == 'python'
+        run: make lint
+
+      - run: pipx run pre-commit==4.7.0 run --all-files --show-diff-on-failure
+      - run: make deps
+      - run: make test
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: name
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: echo "image=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT" # registries only accept lower case
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Pull requests build the image too, so a broken Dockerfile is found before the merge.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: ${{ env.PUBLISH }}
+          tags: ${{ steps.name.outputs.image }}:${{ github.sha }}
+          build-args: VERSION=${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - if: env.PUBLISH == 'true'
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}:${{ github.sha }}@${{ steps.build.outputs.digest }}
+        run: echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
