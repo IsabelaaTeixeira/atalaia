@@ -683,7 +683,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "refused"
+              "options": "declined"
             },
             "properties": [
               {
@@ -695,7 +695,7 @@
               },
               {
                 "id": "displayName",
-                "value": "Refused"
+                "value": "Declined"
               }
             ]
           }
