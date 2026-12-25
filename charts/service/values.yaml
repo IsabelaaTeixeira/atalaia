@@ -40,6 +40,15 @@ telemetry:
   endpoint: ""
   environment: ""
 
+# Everything is blocked, except name resolution, the gateway when route is on, and what is here.
+network:
+  # Services of the same team that may call the internal port, by name.
+  allowFrom: []
+  # Where the service connects to. The namespace is optional, for example:
+  #   - { labels: { cnpg.io/cluster: payments-db }, port: 5432 }
+  #   - { labels: { app: collector }, namespace: monitoring, port: 4318 }
+  connectTo: []
+
 # Plain settings. Values must be text, so quote the numbers.
 env: {}
 
