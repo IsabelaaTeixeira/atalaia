@@ -1,0 +1,56 @@
+# Team that owns the service. Required.
+team: ""
+
+image:
+  repository: "" # required
+  tag: "" # required: the commit that built the image
+
+# Command-line arguments. Empty means the image default.
+args: []
+
+# Number of copies. Ignored when autoscaling is on.
+replicas: 1
+
+autoscaling:
+  enabled: false
+  min: 2
+  max: 4
+  cpuPercent: 70
+
+# public: reachable by clients through the route. Leave it out in workers.
+# internal: probes and calls from other services. Never leaves the cluster.
+ports:
+  internal: 8081
+
+# Both paths are served on the internal port.
+probes:
+  liveness: "" # required
+  readiness: ""
+
+route:
+  enabled: false
+  host: ""
+  gateway:
+    name: public
+    namespace: gateway
+
+# Plain settings. Values must be text, so quote the numbers.
+env: {}
+
+# Settings read from a Secret, for example:
+#   DATABASE_URL: { name: payments-db-app, key: uri }
+secretEnv: {}
+
+# Runs once before each new version, for example `args: [migrate]`.
+migration:
+  args: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# Time to finish the work in progress before the container is stopped.
+terminationGracePeriodSeconds: 30

@@ -23,6 +23,7 @@ Rode `make` para ver todos os comandos.
 | Caminho | Conteúdo |
 |---|---|
 | `terraform/00-base` | Base permanente: estado remoto, acesso do GitHub por OIDC e orçamento |
+| `charts/service` | Helm chart usado por todos os serviços. Veja os [exemplos](charts/service/examples) |
 | `docs/decisions` | Registros de decisão de arquitetura, em inglês |
 
 O estado desejado dos clusters fica em um repositório separado, `atalaia-gitops`.

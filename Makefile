@@ -25,3 +25,15 @@ base-plan: ## Show what would change on AWS (requires login)
 base-apply: ## Create the permanent base on AWS (requires login and confirmation)
 	terraform -chdir=$(BASE) init -input=false
 	terraform -chdir=$(BASE) apply
+
+.PHONY: chart-test
+KUBECONFORM := docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -kubernetes-version 1.36.0 \
+	-schema-location default \
+	-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+
+chart-test: ## Test the Helm chart and validate its examples
+	uv run -q --no-project --with pyyaml==6.0.3 python charts/service/tests/test_chart.py
+	helm lint --strict charts/service --values charts/service/examples/api.yaml
+	@for example in charts/service/examples/*.yaml; do \
+		echo "$$example"; helm template example charts/service --values $$example | $(KUBECONFORM) || exit 1; \
+	done
