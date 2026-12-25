@@ -128,7 +128,7 @@ jobs:
         name: Publish, list the components and sign
         run: |
           docker push --quiet "$IMAGE"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          digest=$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE" | grep "^${IMAGE%:*}@")
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY" \
             image --quiet --format spdx-json "$IMAGE" > sbom.json
           cosign sign --yes "$digest"
