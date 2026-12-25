@@ -1,0 +1,76 @@
+# Runs both services with the smallest set of dependencies. Every container has a
+# memory limit: together they may use about 700 MB.
+name: atalaia
+
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
+  OTEL_GO_X_PER_SERIES_START_TIMESTAMPS: "true" # lets Prometheus count the first errors of an outage
+
+# ElasticMQ accepts any credentials. These are not secrets.
+x-aws: &aws
+  AWS_REGION: us-east-1
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local
+  AWS_ENDPOINT_URL_SQS: http://sqs:9324
+  QUEUE_URL: http://sqs:9324/000000000000/payments
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment: { POSTGRES_PASSWORD: local, POSTGRES_DB: payments }
+    volumes: ["db:/var/lib/postgresql"]
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, payments, -h, 127.0.0.1]
+      interval: 1s
+      retries: 30
+
+  sqs:
+    image: softwaremill/elasticmq-native:1.7.1
+    volumes: ["./elasticmq.conf:/opt/elasticmq.conf:ro"]
+    mem_limit: 128m
+
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    volumes: ["./collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+    mem_limit: 128m
+
+  migrate:
+    image: ${PAYMENTS_API_IMAGE:?run it through make, which chooses the image}
+    command: [migrate]
+    environment: &payments
+      <<: [*telemetry, *aws]
+      DATABASE_URL: postgres://postgres:local@db:5432/payments?sslmode=disable
+    depends_on: { db: { condition: service_healthy } }
+    mem_limit: 64m
+
+  payments-api:
+    <<: *hardening
+    image: ${PAYMENTS_API_IMAGE}
+    environment: *payments
+    ports: ["127.0.0.1:8080:8080"] # the internal port 8081 stays inside the network
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      sqs: { condition: service_started }
+    mem_limit: 64m
+
+  authorizer:
+    <<: *hardening
+    image: ${AUTHORIZER_IMAGE:?run it through make, which chooses the image}
+    environment:
+      <<: [*telemetry, *aws]
+      PAYMENTS_URL: http://payments-api:8081
+    depends_on: [payments-api, sqs]
+    mem_limit: 128m
+
+volumes:
+  db:

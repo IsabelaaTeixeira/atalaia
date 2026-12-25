@@ -1,0 +1,14 @@
+# Accepted risks. docs/security-exceptions.md explains the rules for this file.
+misconfigurations:
+  - id: AWS-0039
+    statement: EKS already encrypts its data with a key owned by AWS. Decision 0006 explains why there is no customer key.
+    expired_at: 2027-03-25
+  - id: AWS-0040
+    statement: The cluster API is public, but only for the addresses in admin_cidrs. A test refuses ranges wider than /24.
+    expired_at: 2027-03-25
+  - id: AWS-0104
+    statement: Nodes need to download images and reach AWS. Network policies will limit each service later in phase 5.
+    expired_at: 2027-03-25
+  - id: AWS-0132
+    statement: The state bucket is encrypted with a key owned by S3. A customer key costs US$ 1 per month and only one person has access.
+    expired_at: 2027-03-25

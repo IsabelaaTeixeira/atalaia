@@ -6,5 +6,10 @@ updates:
     groups:
       actions: { patterns: ["*"] }
   - package-ecosystem: terraform
-    directory: /terraform/00-base
+    directories: [/terraform/*]
+    schedule: { interval: monthly }
+    groups:
+      terraform: { patterns: ["*"] }
+  - package-ecosystem: docker-compose
+    directory: /local
     schedule: { interval: monthly }

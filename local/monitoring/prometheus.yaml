@@ -1,0 +1,19 @@
+global:
+  evaluation_interval: 5s # faster than a real environment, so a test does not wait
+  external_labels:
+    grafana: http://localhost:3000 # where the alerts point to; each environment sets its own
+
+rule_files: [/etc/prometheus/rules/*.yaml]
+
+alerting:
+  alert_relabel_configs:
+    - { regex: grafana, action: labeldrop }
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+
+otlp:
+  promote_resource_attributes: [service.version, deployment.environment.name]
+
+storage:
+  tsdb:
+    out_of_order_time_window: 5m # services send their metrics on their own schedule
