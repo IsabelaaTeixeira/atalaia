@@ -10,6 +10,8 @@ The payment was accepted, but stays `pending`. No money is lost and nothing is c
 
 Follow the path of the payment. The first step that fails is the cause.
 
+To follow one payment through both services, search the logs for `{service_name=~".+"} | payment_id="<id>"`. A payment that ended has three lines: created, authorized and decided. The missing one shows where it stopped.
+
 1. **Outbox to queue.** Search the logs of `payments-api` for `messages not relayed`. If it appears, the queue does not answer or access to it was denied.
 2. **Queue to authorizer.** Is **Payments decided per minute** at zero? See whether the authorizer is running and read its logs.
 3. **Authorizer to payments-api.** Search the logs of the authorizer for `decision not saved, will retry`. It calls the internal port 8081.

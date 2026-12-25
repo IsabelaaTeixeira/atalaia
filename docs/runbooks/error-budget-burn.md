@@ -19,7 +19,8 @@ An objective allows a few errors. This alert means that they are happening much 
 3. In **Recent errors**, open a trace. The first red step from the bottom up is the cause. Examples:
    - `connect` or `pool.acquire`: the database does not answer.
    - `send`: the queue does not answer. Payments are still accepted and wait in the outbox.
-4. For latency, select a dot at the top of **Response time**. It opens the trace of that slow request.
+4. From the trace, open the logs of the same request. The `error` field has the full message. **Recent warnings and errors in the logs** shows what the services wrote outside of any request.
+5. For latency, select a dot at the top of **Response time**. It opens the trace of that slow request.
 
 ## Stop the damage
 

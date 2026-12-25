@@ -1,6 +1,8 @@
 # Run with `make rules-test`. Each test feeds invented series to the real rules.
 rule_files: [/rules/slo.yaml, /rules/payments.yaml]
 evaluation_interval: 1m
+# Without a fixed order, the alerts may run before the rates that they read.
+group_eval_order: [payments-api-availability, payments-api-latency, payment-queue-time, error-budget]
 
 tests:
   - name: healthy service stays silent
@@ -27,6 +29,26 @@ tests:
             value: 0
     alert_rule_test:
       - { eval_time: 8h, alertname: ErrorBudgetBurn, exp_alerts: [] }
+
+  - name: payments that wait too long in the queue are counted, whatever the other limits of the histogram
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      # Half of the payments wait more than 10 s. All of them wait less than 100 s.
+      - series: authorizer_queue_time_seconds_count{job="authorizer"}
+        values: 0+600x480
+      - series: authorizer_queue_time_seconds_bucket{job="authorizer",le="10"}
+        values: 0+300x480
+      - series: authorizer_queue_time_seconds_bucket{job="authorizer",le="100"}
+        values: 0+600x480
+      - series: authorizer_queue_time_seconds_bucket{job="authorizer",le="1000"}
+        values: 0+600x480
+    promql_expr_test:
+      - expr: slo:error_ratio:rate1h{slo="payment-queue-time"}
+        eval_time: 8h
+        exp_samples:
+          - labels: slo:error_ratio:rate1h{slo="payment-queue-time",service="authorizer"}
+            value: 0.5
 
   - name: an outage pages once, and stops soon after it ends
     interval: 1m

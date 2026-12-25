@@ -48,19 +48,19 @@ make services-test   # approval, refusal, retry, tracing and a queue outage
 make services-down
 ```
 
-To see metrics, traces, alerts and the dashboard, which need about 600 MB of memory in total:
+To see metrics, traces, logs, alerts and the dashboard, which need about 700 MB of memory in total:
 
 ```bash
 make monitoring-up     # dashboard at http://localhost:3000
-make monitoring-test   # breaks the database and follows the failure from the alert to the trace
+make monitoring-test   # breaks the database and follows the failure from the alert to the trace and the logs
 make monitoring-down
 ```
 
 To run the platform on a local Kubernetes, with Argo CD installing everything from [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
 
 ```bash
-make local        # needs about 2 GB of free memory, plus k3d, kubectl and helm
-make local-test   # a payment, sync with Git and refused privileges
+make local        # needs 2.5 GB of free memory, plus k3d, kubectl and helm
+make local-test   # a payment, sync with Git, policies and network rules
 make local-stop   # frees the memory; make local-start resumes
 ```
 

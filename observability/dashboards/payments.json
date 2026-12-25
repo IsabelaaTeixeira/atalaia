@@ -748,6 +748,45 @@
       "options": {
         "showHeader": true
       }
+    },
+    {
+      "id": 9,
+      "type": "logs",
+      "title": "Recent warnings and errors in the logs",
+      "description": "What the services wrote. Open a line to see its fields and to go to its trace.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "queryType": "range",
+          "maxLines": 100,
+          "expr": "{service_name=~\"payments-api|authorizer\"} | detected_level=~\"warn|error\""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      }
     }
   ],
   "links": [

@@ -19,6 +19,48 @@ def kubectl(*args: str) -> str:
     return subprocess.run([*KUBECTL, *args], check=True, capture_output=True, text=True, timeout=60).stdout
 
 
+# Prints the addresses that accept a connection. Waits first, until the rules know this pod.
+PROBE = """
+import socket, sys, time
+time.sleep(3)
+for address in sys.argv[1:]:
+    host, port = address.split(":")
+    try:
+        socket.create_connection((host, int(port)), 2).close()
+        print(address)
+    except OSError:
+        pass
+"""
+
+
+def pod(name: str, image: str = "", labels: dict | None = None, command: list[str] | None = None) -> dict:
+    """A pod that follows every rule, except for what the test changes."""
+    path = "jsonpath={.spec.template.spec.containers[0].image}"
+    return {
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {
+            "name": name,
+            "namespace": "payments-dev",
+            "labels": {"atalaia/team": "payments"} if labels is None else labels,
+        },
+        "spec": {
+            "restartPolicy": "Never",
+            "automountServiceAccountToken": False,
+            "securityContext": {
+                "runAsNonRoot": True, "runAsUser": 65532, "seccompProfile": {"type": "RuntimeDefault"},
+            },
+            "containers": [{
+                "name": "main",
+                "image": image or kubectl("get", "deployment/authorizer", "-n", "payments-dev", "-o", path),
+                "command": command or ["true"],
+                "resources": {"limits": {"memory": "64Mi"}},
+                "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}},
+            }],
+        },
+    }
+
+
 def eventually(check, seconds: float):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -50,7 +92,7 @@ class LocalCluster(unittest.TestCase):
             ]
 
         try:
-            eventually(lambda: not pending(), 60)
+            eventually(lambda: not pending(), 300)  # the first installation takes minutes
         except AssertionError:
             self.fail(f"not synced or not healthy: {pending()}")
 
@@ -85,6 +127,43 @@ class LocalCluster(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("violates PodSecurity", result.stderr)
+
+    def test_unknown_image_is_refused(self):
+        self.assertIn("Image not allowed: nginx:1.31", self.refusal(pod("intruder", image="nginx:1.31")))
+
+    def test_pod_without_its_team_is_refused(self):
+        self.assertIn("atalaia/team is required", self.refusal(pod("intruder", labels={})))
+        self.assertIn("atalaia/team is required", self.refusal(pod("intruder", labels={"atalaia/team": "fraud"})))
+
+    def refusal(self, manifest: dict) -> str:
+        result = subprocess.run(
+            [*KUBECTL, "create", "--dry-run=server", "-f", "-"],
+            input=json.dumps(manifest), capture_output=True, text=True, timeout=60,
+        )
+        self.assertNotEqual(result.returncode, 0, "the pod was accepted")
+        return result.stderr
+
+    def test_only_declared_connections_work(self):
+        everything = {
+            "payments-api:8080", "payments-api:8081", "payments-db-rw:5432", "payments-queue:9324", "1.1.1.1:443",
+        }
+        # The second pod proves that the first is blocked by the rules, not by a broken network.
+        expected = {"stranger": set(), "authorizer": {"payments-api:8081", "payments-queue:9324"}}
+        for name, reachable in expected.items():
+            with self.subTest(name):
+                labels = {"atalaia/team": "payments"} | (
+                    {"app.kubernetes.io/name": "authorizer"} if name == "authorizer" else {}
+                )
+                probe = pod(f"probe-{name}", labels=labels, command=["python", "-c", PROBE, *sorted(everything)])
+                subprocess.run(
+                    [*KUBECTL, "create", "-f", "-"], input=json.dumps(probe), check=True, capture_output=True, text=True,
+                )
+                self.addCleanup(kubectl, "delete", "pod", f"probe-{name}", "-n", "payments-dev", "--wait=false")
+                kubectl(
+                    "wait", f"pod/probe-{name}", "-n", "payments-dev", "--timeout=50s",
+                    "--for=jsonpath={.status.phase}=Succeeded",
+                )
+                self.assertEqual(set(kubectl("logs", f"probe-{name}", "-n", "payments-dev").split()), reachable)
 
 
 if __name__ == "__main__":

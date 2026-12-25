@@ -1,8 +1,26 @@
-# Adds metrics, traces, alerts and dashboards to compose.yaml. Uses about 500 MB more.
+# Adds metrics, traces, logs, alerts and dashboards to compose.yaml. Uses about 550 MB more.
+
+# `docker logs` keeps working. If the collector is away, lines wait in memory and the service goes on.
+x-logs: &logs
+  depends_on: [collector]
+  logging:
+    driver: fluentd
+    options:
+      fluentd-address: "127.0.0.1:24224"
+      fluentd-async: "true"
+      fluentd-request-ack: "true" # without it, the first lines after a restart of the collector are lost
+      fluentd-sub-second-precision: "true"
+      tag: '{{ index .ContainerLabels "com.docker.compose.service" }}'
+
 services:
+  payments-api: *logs
+
+  authorizer: *logs
+
   collector:
     volumes: ["./monitoring/collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
-    depends_on: [prometheus, tempo]
+    ports: ["127.0.0.1:24224:24224"] # the Docker daemon delivers the logs from outside the network
+    depends_on: [prometheus, tempo, loki]
 
   prometheus:
     image: prom/prometheus:v3.17.0
@@ -32,6 +50,13 @@ services:
     command: [-config.file=/etc/tempo.yaml]
     volumes: ["./monitoring/tempo.yaml:/etc/tempo.yaml:ro"]
     tmpfs: ["/var/tempo:uid=10001,size=128m"]
+    mem_limit: 256m
+
+  loki:
+    image: grafana/loki:3.6.24
+    command: [-config.file=/etc/loki/loki.yaml]
+    volumes: ["./monitoring/loki.yaml:/etc/loki/loki.yaml:ro"]
+    tmpfs: ["/loki:uid=10001,size=128m"]
     mem_limit: 256m
 
   grafana:

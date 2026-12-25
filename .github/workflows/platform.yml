@@ -1,0 +1,42 @@
+# Installs the whole platform from scratch, exactly as `make local` does on a computer, and
+# checks it. Takes minutes, so it runs on demand and once a week instead of on every change.
+name: platform
+
+on:
+  workflow_dispatch:
+    inputs:
+      gitops_revision:
+        description: Branch of atalaia-gitops
+        default: main
+  schedule:
+    - cron: "0 9 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GITOPS_REVISION: ${{ inputs.gitops_revision || 'main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Install k3d
+        run: |
+          curl -sSfLo k3d https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64
+          echo "06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0  k3d" | sha256sum --check
+          sudo install k3d /usr/local/bin/k3d
+      - run: make local GITOPS_REVISION="$GITOPS_REVISION"
+      - run: make local-test
+      - if: always()
+        name: Show the state
+        run: |
+          make local-status
+          docker stats --no-stream
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -30
