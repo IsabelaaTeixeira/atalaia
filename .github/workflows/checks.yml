@@ -21,6 +21,7 @@ jobs:
           terraform_version: 1.17.3
       - run: pipx run pre-commit==4.7.0 run --all-files --show-diff-on-failure
       - run: make test
+      - run: make scan
 
   services:
     runs-on: ubuntu-latest

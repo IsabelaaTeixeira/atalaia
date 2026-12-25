@@ -30,6 +30,14 @@ test: ## Test every Terraform layer without reaching AWS
 		terraform -chdir=$$layer init -backend=false -input=false >/dev/null && \
 		terraform -chdir=$$layer test || exit 1; done
 
+.PHONY: scan
+TRIVY := aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+scan: ## Look for insecure settings in Terraform and in the Helm chart
+	docker run --rm -v $(CURDIR):/src:ro -w /src $(TRIVY) config --quiet --severity HIGH,CRITICAL \
+		--ignorefile .trivyignore.yaml --exit-code 1 --skip-dirs '**/.terraform' \
+		--helm-values charts/service/examples/api.yaml .
+
 services-up: ## Run both services with Docker Compose
 	docker image inspect $(PAYMENTS_API_IMAGE) >/dev/null 2>&1 || docker build -t $(PAYMENTS_API_IMAGE) \
 		https://github.com/IsabelaaTeixeira/atalaia-payments-api.git#$(PAYMENTS_COMMIT)

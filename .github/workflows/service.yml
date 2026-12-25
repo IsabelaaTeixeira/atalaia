@@ -4,10 +4,13 @@
 #     ci:
 #       uses: IsabelaaTeixeira/atalaia/.github/workflows/service.yml@<commit>
 #       with: { language: go }
-#       permissions: { contents: read, packages: write }
+#       permissions: { contents: read, packages: write, id-token: write }
 #
 # The service needs a Makefile with the targets `deps` and `test`, and a Dockerfile
-# that accepts VERSION. Every merge to main publishes ghcr.io/<repository>:<commit>.
+# that accepts VERSION. Every merge to main publishes ghcr.io/<repository>:<commit>,
+# signed and with the list of its components (SBOM).
+#
+# docs/security-exceptions.md explains what to do when a scan blocks a merge.
 name: service
 
 on:
@@ -20,6 +23,11 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Fixed by digest. In March 2026, attackers replaced tags of a scanner with malicious code.
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  SEMGREP: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
 
 jobs:
   test:
@@ -58,42 +66,71 @@ jobs:
       - run: make deps
       - run: make test
 
+  code-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for insecure code
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src "$SEMGREP"
+          semgrep scan --metrics=off --disable-version-check --error
+          --config p/golang --config p/python --config p/dockerfile --config p/github-actions .
+
   image:
-    needs: test
+    needs: [test, code-scan]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       packages: write
+      id-token: write # proves to Sigstore that this workflow is signing, so there is no key to leak
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: name
-        env:
+      - env:
           REPOSITORY: ${{ github.repository }}
-        run: echo "image=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT" # registries only accept lower case
+        run: echo "IMAGE=ghcr.io/${REPOSITORY,,}:$GITHUB_SHA" >> "$GITHUB_ENV" # registries only accept lower case
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Pull requests build and scan the image too, so problems are found before the merge.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}
+          build-args: VERSION=${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Look for known vulnerabilities
+        run: |
+          ignore=()
+          [ -f .trivyignore.yaml ] && ignore=(--ignorefile /src/.trivyignore.yaml)
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro -v "$PWD:/src:ro" "$TRIVY" \
+            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "${ignore[@]}" "$IMAGE"
+
+      # From here on, only merges to main. The image pushed is the one that was scanned.
       - if: env.PUBLISH == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Pull requests build the image too, so a broken Dockerfile is found before the merge.
-      - id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: ${{ env.PUBLISH }}
-          tags: ${{ steps.name.outputs.image }}:${{ github.sha }}
-          build-args: VERSION=${{ github.sha }}
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
       - if: env.PUBLISH == 'true'
-        env:
-          IMAGE: ${{ steps.name.outputs.image }}:${{ github.sha }}@${{ steps.build.outputs.digest }}
-        run: echo "Published \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - if: env.PUBLISH == 'true'
+        name: Publish, list the components and sign
+        run: |
+          docker push --quiet "$IMAGE"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro "$TRIVY" \
+            image --quiet --format spdx-json "$IMAGE" > sbom.json
+          cosign sign --yes "$digest"
+          cosign attest --yes --type spdxjson --predicate sbom.json "$digest"
+          echo "Published and signed \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
