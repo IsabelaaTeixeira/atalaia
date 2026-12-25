@@ -1,0 +1,50 @@
+# Installs the whole platform from scratch, exactly as `make local` does on a computer, and
+# checks it. Takes minutes, so it runs on demand and once a week instead of on every change.
+name: platform
+
+on:
+  workflow_dispatch:
+    inputs:
+      gitops_revision:
+        description: Branch of atalaia-gitops
+        default: main
+  schedule:
+    - cron: "0 9 * * 1"
+  push: # temporary, removed before the merge
+    branches: [integration-test]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GITOPS_REVISION: ${{ inputs.gitops_revision || 'local-test' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Install k3d
+        run: |
+          curl -sSfLo k3d https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64
+          echo "06d8f25bc3a971c4eb29e0ff08429b180402db0f4dec838c9eac427e296800a0  k3d" | sha256sum --check
+          sudo install k3d /usr/local/bin/k3d
+      - run: make local GITOPS_REVISION="$GITOPS_REVISION"
+      - name: Load the unpublished image (temporary)
+        run: |
+          commit=668b6a25fb40dd54abf3cdf832e2fec0b931e74e
+          image="ghcr.io/isabelaateixeira/atalaia-payments-api:$commit"
+          docker build -q -t "$image" https://github.com/IsabelaaTeixeira/atalaia-payments-api.git#faf8611969f504d3f5e056af1cbce7dd1ec3da76
+          docker save "$image" | docker exec -i k3d-atalaia-server-0 ctr -n k8s.io images import -
+      - run: make local-test
+      - if: always()
+        name: Show the state
+        run: |
+          make local-status
+          docker stats --no-stream
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -30
