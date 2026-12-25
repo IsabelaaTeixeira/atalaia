@@ -1,0 +1,10 @@
+monthly_limit_usd = 5
+alert_email       = "you@example.com"
+
+# IDs: gh api repos/OWNER/REPOSITORY -q '.owner.id, .id'
+github = {
+  owner         = "OWNER"
+  owner_id      = 1
+  repository    = "atalaia"
+  repository_id = 1
+}

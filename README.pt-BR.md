@@ -1,0 +1,37 @@
+# Atalaia
+
+[English](README.md) | **Português**
+
+Plataforma interna de desenvolvimento com SRE assistido por IA, sobre AWS e Kubernetes.
+
+> Em construção. Fase atual: 0, base do projeto.
+
+## Como começar
+
+Requisitos: `terraform` 1.11 ou mais novo, `pre-commit` e `make`.
+
+```bash
+make setup   # instala as verificações de commit
+make check   # formatação, segredos e validação
+make test    # testa a infraestrutura sem acessar a AWS
+```
+
+Rode `make` para ver todos os comandos.
+
+## Estrutura
+
+| Caminho | Conteúdo |
+|---|---|
+| `terraform/00-base` | Base permanente: estado remoto, acesso do GitHub por OIDC e orçamento |
+| `docs/decisions` | Registros de decisão de arquitetura, em inglês |
+
+O estado desejado dos clusters fica em um repositório separado, `atalaia-gitops`.
+
+## Criar a base na AWS
+
+Esta etapa pertence à fase 3. Nada antes dela precisa de conta na AWS. Exige uma conta própria e login com credenciais temporárias.
+
+1. Copie `terraform/00-base/terraform.tfvars.example` para `terraform.tfvars` e preencha. O arquivo é ignorado pelo Git.
+2. Rode `make base-plan`, leia o resultado e depois rode `make base-apply`.
+3. Copie `backend.tf.example` para `backend.tf`, com o nome do bucket exibido, e rode `terraform init -migrate-state` na mesma pasta.
+4. No GitHub, crie as variáveis `AWS_PLAN_ROLE` e `MONTHLY_LIMIT_USD` e o segredo `ALERT_EMAIL`.

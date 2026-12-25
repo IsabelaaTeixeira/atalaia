@@ -1,0 +1,11 @@
+# Copy to backend.tf only after the first apply, once the bucket exists.
+# Then run: terraform init -migrate-state
+terraform {
+  backend "s3" {
+    bucket       = "atalaia-state-ACCOUNT_ID"
+    key          = "00-base/terraform.tfstate"
+    region       = "us-east-1"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
