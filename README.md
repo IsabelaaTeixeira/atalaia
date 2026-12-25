@@ -48,11 +48,11 @@ make services-test   # approval, refusal, retry, tracing and a queue outage
 make services-down
 ```
 
-To see metrics, traces, alerts and the dashboard, which need about 600 MB of memory in total:
+To see metrics, traces, logs, alerts and the dashboard, which need about 700 MB of memory in total:
 
 ```bash
 make monitoring-up     # dashboard at http://localhost:3000
-make monitoring-test   # breaks the database and follows the failure from the alert to the trace
+make monitoring-test   # breaks the database and follows the failure from the alert to the trace and the logs
 make monitoring-down
 ```
 
