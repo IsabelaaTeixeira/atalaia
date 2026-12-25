@@ -16,7 +16,7 @@ Metrics show that something is wrong and traces show where. The full error messa
 
 ## Alternatives
 
-- **Sending logs from the services with OpenTelemetry.** One path for everything, but a crash is exactly when the last lines would be lost, and the Go support is still experimental.
+- **Sending logs from the services with OpenTelemetry.** One path for everything and no parsing. But each service would need the library and its configuration, and the last lines before a crash, the most useful ones, could be lost in its memory.
 - **Indexing the payment.** Every payment would create a new stream, and Loki becomes slow and expensive that way.
 
 ## Consequences
