@@ -32,18 +32,15 @@ def query(expression: str) -> list[dict]:
     return get(f"{PROMETHEUS}/api/v1/query", query=expression)["data"]["result"]
 
 
-def logs(selector: str, start: int | None = None) -> list[dict]:
-    """The lines since `start`, or of the last 15 minutes. Each one is its labels and metadata, plus the text."""
+def logs(selector: str) -> list[dict]:
+    """The lines of the last 15 minutes. Each one is its labels and metadata, plus the text."""
     found = get(
-        f"{GRAFANA}/api/datasources/proxy/uid/loki/loki/api/v1/query_range",
-        query=selector,
-        start=str(start or time.time_ns() - 15 * 60 * 10**9),
-        limit="100",
+        f"{GRAFANA}/api/datasources/proxy/uid/loki/loki/api/v1/query_range", query=selector, since="15m", limit="200"
     )["data"]["result"]
     return [stream["stream"] | {"line": text} for stream in found for _, text in stream["values"]]
 
 
-def pay() -> int:
+def send_payment() -> tuple[int, dict]:
     body = json.dumps(
         {"amount_cents": 1000, "currency": "BRL", "payer_id": "payer-1", "merchant_id": "merchant-1"}
     )
@@ -54,9 +51,13 @@ def pay() -> int:
     )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
-            return response.status
+            return response.status, json.load(response)
     except urllib.error.HTTPError as error:
-        return error.code
+        return error.code, {}
+
+
+def pay() -> int:
+    return send_payment()[0]
 
 
 def wait_for(description: str, check, seconds: int = 60):
@@ -137,17 +138,21 @@ class Monitoring(unittest.TestCase):
     def test_4_without_the_collector_payments_go_on_and_no_log_is_lost(self):
         compose("stop", "collector")
         self.addCleanup(compose, "start", "collector")
-        start = time.time_ns()
+        expected = set()
         for _ in range(3):
-            self.assertEqual(pay(), 201)
+            status, payment = send_payment()
+            self.assertEqual(status, 201)
+            expected |= {(payment["id"], f"payment {step}") for step in ("created", "authorized", "decided")}
             time.sleep(1)  # one delivery for each line, because the first one after a cut is the one at risk
         compose("start", "collector")
 
-        def decided():
-            lines = logs('{service_name="payments-api"} |= "payment decided"', start)
-            return len(lines) == 3
+        def missing():
+            return expected - {(line.get("payment_id"), line["line"]) for line in logs('{service_name=~".+"} |= "payment "')}
 
-        wait_for("the three decisions in the logs", decided)
+        try:
+            wait_for("every line of the three payments", lambda: not missing(), 30)
+        except AssertionError as error:
+            self.fail(f"{error}. Missing: {missing()}")
 
     def test_5_an_outage_sends_one_notification_that_leads_to_the_trace_and_the_logs(self):
         # A counter that starts with the process hides this problem while the process is new.
