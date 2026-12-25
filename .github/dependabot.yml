@@ -8,3 +8,6 @@ updates:
   - package-ecosystem: terraform
     directory: /terraform/00-base
     schedule: { interval: monthly }
+  - package-ecosystem: docker-compose
+    directory: /local
+    schedule: { interval: monthly }

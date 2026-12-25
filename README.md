@@ -4,7 +4,7 @@
 
 Internal developer platform with AI-assisted SRE, on AWS and Kubernetes. *Atalaia* is Portuguese for watchtower.
 
-> Work in progress. Current phase: 0, project base.
+> Work in progress. Current phase: 1, services and continuous integration.
 
 ## Getting started
 
@@ -16,6 +16,14 @@ make check   # formatting, secrets and validation
 make test    # tests the infrastructure without reaching AWS
 ```
 
+To see a payment go through both example services, with Docker running:
+
+```bash
+make services-up     # about 250 MB of memory
+make services-test   # approval, refusal, retry, tracing and a queue outage
+make services-down
+```
+
 Run `make` to see every command.
 
 ## Layout
@@ -23,6 +31,8 @@ Run `make` to see every command.
 | Path | Contents |
 |---|---|
 | `terraform/00-base` | Permanent base: remote state, GitHub access through OIDC and budget |
+| `local` | Docker Compose environment with both example services |
+| `tests` | End-to-end tests |
 | `docs/decisions` | Architecture decision records |
 
 The desired state of the clusters lives in a separate repository, `atalaia-gitops`.

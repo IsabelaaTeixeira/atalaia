@@ -4,7 +4,7 @@
 
 Plataforma interna de desenvolvimento com SRE assistido por IA, sobre AWS e Kubernetes.
 
-> Em construção. Fase atual: 0, base do projeto.
+> Em construção. Fase atual: 1, serviços e integração contínua.
 
 ## Como começar
 
@@ -16,6 +16,14 @@ make check   # formatação, segredos e validação
 make test    # testa a infraestrutura sem acessar a AWS
 ```
 
+Para ver um pagamento passar pelos dois serviços de exemplo, com o Docker ligado:
+
+```bash
+make services-up     # cerca de 250 MB de memória
+make services-test   # aprovação, recusa, repetição, rastro e queda da fila
+make services-down
+```
+
 Rode `make` para ver todos os comandos.
 
 ## Estrutura
@@ -23,6 +31,8 @@ Rode `make` para ver todos os comandos.
 | Caminho | Conteúdo |
 |---|---|
 | `terraform/00-base` | Base permanente: estado remoto, acesso do GitHub por OIDC e orçamento |
+| `local` | Ambiente em Docker Compose com os dois serviços de exemplo |
+| `tests` | Testes de ponta a ponta |
 | `docs/decisions` | Registros de decisão de arquitetura, em inglês |
 
 O estado desejado dos clusters fica em um repositório separado, `atalaia-gitops`.
