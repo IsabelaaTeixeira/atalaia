@@ -1,0 +1,81 @@
+# Adds metrics, traces, logs, alerts and dashboards to compose.yaml. Uses about 550 MB more.
+
+# `docker logs` keeps working. If the collector is away, lines wait in memory and the service goes on.
+x-logs: &logs
+  depends_on: [collector]
+  logging:
+    driver: fluentd
+    options:
+      fluentd-address: "127.0.0.1:24224"
+      fluentd-async: "true"
+      fluentd-request-ack: "true" # without it, the first lines after a restart of the collector are lost
+      fluentd-sub-second-precision: "true"
+      tag: '{{ index .ContainerLabels "com.docker.compose.service" }}'
+
+services:
+  payments-api: *logs
+
+  authorizer: *logs
+
+  collector:
+    volumes: ["./monitoring/collector.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+    ports: ["127.0.0.1:24224:24224"] # the Docker daemon delivers the logs from outside the network
+    depends_on: [prometheus, tempo, loki]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-otlp-receiver
+      # Exemplars link a point of the latency chart to its trace. The other two make rate() count
+      # the first batch of a new counter. Without them, the first errors of an outage are ignored.
+      - --enable-feature=exemplar-storage,st-storage,use-start-timestamps
+    volumes:
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ../observability/rules:/etc/prometheus/rules:ro
+    ports: ["127.0.0.1:9090:9090"]
+    mem_limit: 256m
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command: [--config.file=/etc/alertmanager/alertmanager.yaml, --storage.path=/alertmanager]
+    volumes: ["../observability/alertmanager.yaml:/etc/alertmanager/alertmanager.yaml:ro"]
+    ports: ["127.0.0.1:9093:9093"]
+    mem_limit: 64m
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    command: [-config.file=/etc/tempo.yaml]
+    volumes: ["./monitoring/tempo.yaml:/etc/tempo.yaml:ro"]
+    tmpfs: ["/var/tempo:uid=10001,size=128m"]
+    mem_limit: 256m
+
+  loki:
+    image: grafana/loki:3.6.24
+    command: [-config.file=/etc/loki/loki.yaml]
+    volumes: ["./monitoring/loki.yaml:/etc/loki/loki.yaml:ro"]
+    tmpfs: ["/loki:uid=10001,size=128m"]
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # reachable only from this computer
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/payments.json
+    volumes:
+      - ./monitoring/grafana:/etc/grafana/provisioning:ro
+      - ../observability/dashboards:/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+    mem_limit: 384m
+    healthcheck:
+      test: [CMD, curl, -sf, "http://127.0.0.1:3000/api/health"]
+      interval: 2s
+      retries: 45

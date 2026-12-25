@@ -1,0 +1,25 @@
+# An API with a database, a migration, a public address and autoscaling.
+team: payments
+image:
+  repository: ghcr.io/example/api
+  tag: 0a1b2c3
+ports:
+  public: 8080
+  internal: 8081
+probes:
+  liveness: /livez
+  readiness: /readyz
+route:
+  enabled: true
+  host: api.example.com
+autoscaling:
+  enabled: true
+env:
+  QUEUE_URL: https://sqs.us-east-1.amazonaws.com/111122223333/payments
+secretEnv:
+  DATABASE_URL: { name: payments-db-app, key: uri }
+network:
+  connectTo:
+    - { labels: { cnpg.io/cluster: payments-db }, port: 5432 }
+migration:
+  args: [migrate]

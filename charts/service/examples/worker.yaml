@@ -1,0 +1,9 @@
+# The smallest useful file: a worker that reads a queue.
+team: payments
+image:
+  repository: ghcr.io/example/worker
+  tag: 0a1b2c3
+ports:
+  internal: 8081
+probes:
+  liveness: /livez

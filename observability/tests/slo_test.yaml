@@ -1,0 +1,153 @@
+# Run with `make rules-test`. Each test feeds invented series to the real rules.
+rule_files: [/rules/slo.yaml, /rules/payments.yaml]
+evaluation_interval: 1m
+# Without a fixed order, the alerts may run before the rates that they read.
+group_eval_order: [payments-api-availability, payments-api-latency, payment-queue-time, error-budget]
+
+tests:
+  - name: healthy service stays silent
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="201"}
+        values: 0+600x480
+      - series: http_server_request_duration_seconds_bucket{job="payments-api",http_route="/v1/payments",http_response_status_code="201",le="0.25"}
+        values: 0+600x480
+      - series: authorizer_queue_time_seconds_count{job="authorizer"}
+        values: 0+600x480
+      - series: authorizer_queue_time_seconds_bucket{job="authorizer",le="10.0"}
+        values: 0+600x480
+    promql_expr_test:
+      - expr: slo:error_ratio:rate1h
+        eval_time: 8h
+        exp_samples:
+          - labels: slo:error_ratio:rate1h{slo="payments-api-availability",service="payments-api"}
+            value: 0
+          - labels: slo:error_ratio:rate1h{slo="payments-api-latency",service="payments-api"}
+            value: 0
+          - labels: slo:error_ratio:rate1h{slo="payment-queue-time",service="authorizer"}
+            value: 0
+    alert_rule_test:
+      - { eval_time: 8h, alertname: ErrorBudgetBurn, exp_alerts: [] }
+
+  - name: payments that wait too long in the queue are counted, whatever the other limits of the histogram
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      # Half of the payments wait more than 10 s. All of them wait less than 100 s.
+      - series: authorizer_queue_time_seconds_count{job="authorizer"}
+        values: 0+600x480
+      - series: authorizer_queue_time_seconds_bucket{job="authorizer",le="10"}
+        values: 0+300x480
+      - series: authorizer_queue_time_seconds_bucket{job="authorizer",le="100"}
+        values: 0+600x480
+      - series: authorizer_queue_time_seconds_bucket{job="authorizer",le="1000"}
+        values: 0+600x480
+    promql_expr_test:
+      - expr: slo:error_ratio:rate1h{slo="payment-queue-time"}
+        eval_time: 8h
+        exp_samples:
+          - labels: slo:error_ratio:rate1h{slo="payment-queue-time",service="authorizer"}
+            value: 0.5
+
+  - name: an outage pages once, and stops soon after it ends
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      # 7 hours fine, 20 minutes with 10% of errors, then fine again
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="201"}
+        values: 0+600x420 252540+540x19 263400+600x120
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="500"}
+        values: 0+0x420 60+60x19 1200+0x120
+    alert_rule_test:
+      - { eval_time: 7h, alertname: ErrorBudgetBurn, exp_alerts: [] }
+      - eval_time: 7h12m
+        alertname: ErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: { slo: payments-api-availability, service: payments-api, severity: page }
+            exp_annotations:
+              summary: payments-api-availability is spending its error budget too fast
+              description: At this pace the budget of 30 days ends within 5 days.
+              dashboard: https://grafana.example/d/payments
+              runbook: https://github.com/IsabelaaTeixeira/atalaia/blob/main/docs/runbooks/error-budget-burn.md
+      - { eval_time: 7h30m, alertname: ErrorBudgetBurn, exp_alerts: [] }
+
+  - name: a one-minute spike does not wake anyone
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="201"}
+        values: 0+600x300 180540+600x60
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="500"}
+        values: 0+0x300 60+0x60
+    alert_rule_test:
+      - { eval_time: 5h1m, alertname: ErrorBudgetBurn, exp_alerts: [] }
+      - { eval_time: 5h5m, alertname: ErrorBudgetBurn, exp_alerts: [] }
+
+  - name: client mistakes and internal calls do not spend the budget
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="422"}
+        values: 0+600x120
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/internal/v1/payments/{id}/decision",http_response_status_code="500"}
+        values: 0+600x120
+    promql_expr_test:
+      - expr: slo:error_ratio:rate5m{slo="payments-api-availability"}
+        eval_time: 2h
+        exp_samples:
+          - labels: slo:error_ratio:rate5m{slo="payments-api-availability",service="payments-api"}
+            value: 0
+
+  - name: slow answers spend the latency budget
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      - series: http_server_request_duration_seconds_count{job="payments-api",http_route="/v1/payments",http_response_status_code="201"}
+        values: 0+100x120
+      - series: http_server_request_duration_seconds_bucket{job="payments-api",http_route="/v1/payments",http_response_status_code="201",le="0.25"}
+        values: 0+75x120
+    promql_expr_test:
+      - expr: slo:error_ratio:rate5m{slo="payments-api-latency"}
+        eval_time: 2h
+        exp_samples:
+          - labels: slo:error_ratio:rate5m{slo="payments-api-latency",service="payments-api"}
+            value: 0.25
+
+  - name: payments without a decision page even when nothing else moves
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      - series: payments_pending_age_seconds{job="payments-api",instance="a"}
+        values: 0x10 60+60x20
+      - series: payments_pending_age_seconds{job="payments-api",instance="b"}
+        values: 0x10 60+60x20
+    alert_rule_test:
+      - { eval_time: 14m, alertname: PaymentsStuck, exp_alerts: [] }
+      - eval_time: 20m
+        alertname: PaymentsStuck
+        exp_alerts:
+          - exp_labels: { service: payments-api, severity: page }
+            exp_annotations:
+              summary: Payments are waiting for a decision
+              description: The oldest one has waited 10m 0s.
+              dashboard: https://grafana.example/d/payments
+              runbook: https://github.com/IsabelaaTeixeira/atalaia/blob/main/docs/runbooks/payments-stuck.md
+
+  - name: silence pages, because it looks like health everywhere else
+    interval: 1m
+    external_labels: { grafana: "https://grafana.example" }
+    input_series:
+      - series: payments_pending_age_seconds{job="payments-api",instance="a"}
+        values: 0x10
+    alert_rule_test:
+      - { eval_time: 10m, alertname: PaymentsUnknown, exp_alerts: [] }
+      - eval_time: 20m
+        alertname: PaymentsUnknown
+        exp_alerts:
+          - exp_labels: { job: payments-api, service: payments-api, severity: page }
+            exp_annotations:
+              summary: payments-api stopped reporting
+              description: Either it is down, it cannot reach its database, or the telemetry is broken.
+              dashboard: https://grafana.example/d/payments
+              runbook: https://github.com/IsabelaaTeixeira/atalaia/blob/main/docs/runbooks/payments-unknown.md
