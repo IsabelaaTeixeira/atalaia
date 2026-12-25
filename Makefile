@@ -104,13 +104,16 @@ GITOPS_REVISION ?= main
 GITOPS_ROOT := https://raw.githubusercontent.com/IsabelaaTeixeira/atalaia-gitops/$(GITOPS_REVISION)/clusters/local/root.yaml
 
 local: ## Create the local cluster and let Argo CD install the rest from Git
-	@test -n "$(FORCE)" || ! test -r $(MEMINFO) || awk '/^MemAvailable/ && $$2 < 2621440 { \
-		printf "Only %d MB of memory free, and the cluster uses up to 2560 MB. Close some programs, or run it anyway with: make local FORCE=1\n", $$2/1024; exit 1 }' $(MEMINFO)
-	k3d cluster list atalaia >/dev/null 2>&1 || k3d cluster create --config local/cluster.yaml
+	k3d cluster list atalaia >/dev/null 2>&1 || { $(MAKE) --no-print-directory enough-memory && k3d cluster create --config local/cluster.yaml; }
 	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.14 \
 		--kube-context $(CLUSTER) --namespace argocd --create-namespace --values local/argocd-values.yaml --wait --timeout 5m
 	$(KUBECTL) apply -f $(GITOPS_ROOT)
 	@echo "Argo CD is installing the rest. Follow it with: make local-status"
+
+.PHONY: enough-memory
+enough-memory:
+	@test -n "$(FORCE)" || ! test -r $(MEMINFO) || awk '/^MemAvailable/ && $$2 < 2621440 { \
+		printf "Only %d MB of memory free, and the cluster uses up to 2560 MB. Close some programs, or run it anyway with: make local FORCE=1\n", $$2/1024; exit 1 }' $(MEMINFO)
 
 local-test: ## Check the local cluster: payments, sync with Git, policies and network rules
 	python3 tests/local_cluster.py
