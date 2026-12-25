@@ -4,7 +4,31 @@
 
 Internal developer platform with AI-assisted SRE, on AWS and Kubernetes. *Atalaia* is Portuguese for watchtower.
 
-> Work in progress. Current phase: 1, services and continuous integration.
+> Work in progress. Current phase: 4, observability, running locally. Nothing runs on AWS yet.
+
+## How the AI helps
+
+> Planned for phase 9. The alerts, traces and runbooks that it will read already exist.
+
+An AI agent investigates problems from two sources. A person approves everything it proposes.
+
+- **An alert fires.** The agent reads metrics, logs and traces, writes the probable cause with links to the evidence, and proposes a fix as a pull request.
+- **A customer opens a ticket.** Many problems trigger no alert. The agent separates technical failures from questions, compares the complaint with the telemetry, and fills in the incident report by itself.
+
+The ticket flow has two separate human checks:
+
+```mermaid
+flowchart LR
+  ticket[Customer ticket] --> triage[AI sorts and groups]
+  triage --> report[AI fills in the report]
+  report --> first{"Developer: is this<br>the real problem?"}
+  first -->|no| report
+  first -->|yes| fix[AI opens a pull request with a test]
+  fix --> second{"Developer: is this<br>the right fix?"}
+  second -->|yes| release[Normal release path]
+```
+
+With a single check, a well-written fix for the wrong problem could pass. The agent can read, but has no permission to change the cluster, read secrets, or approve its own pull requests.
 
 ## Getting started
 
@@ -24,11 +48,19 @@ make services-test   # approval, refusal, retry, tracing and a queue outage
 make services-down
 ```
 
+To see metrics, traces, logs, alerts and the dashboard, which need about 700 MB of memory in total:
+
+```bash
+make monitoring-up     # dashboard at http://localhost:3000
+make monitoring-test   # breaks the database and follows the failure from the alert to the trace and the logs
+make monitoring-down
+```
+
 To run the platform on a local Kubernetes, with Argo CD installing everything from [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
 
 ```bash
-make local        # needs about 2 GB of free memory, plus k3d, kubectl and helm
-make local-test   # a payment, sync with Git and refused privileges
+make local        # needs 2.5 GB of free memory, plus k3d, kubectl and helm
+make local-test   # a payment, sync with Git, policies and network rules
 make local-stop   # frees the memory; make local-start resumes
 ```
 
@@ -42,6 +74,7 @@ Run `make` to see every command.
 | `terraform/10-network` | Temporary network: three zones, private nodes, one NAT gateway |
 | `terraform/20-cluster` | Temporary EKS cluster with Karpenter. Written and tested offline, not applied yet |
 | `local` | Local environments: Docker Compose with both example services, and a Kubernetes cluster |
+| `observability` | Objectives, alerts and their tests, and the dashboard. See the [runbooks](docs/runbooks) |
 | `tests` | End-to-end tests |
 | `charts/service` | Helm chart used by every service. See its [examples](charts/service/examples) |
 | `docs/decisions` | Architecture decision records |

@@ -1,0 +1,24 @@
+# Problems that the objectives cannot see, because they only measure requests that happened.
+groups:
+  - name: payments
+    rules:
+      - alert: PaymentsStuck
+        expr: max by (service) (label_replace(payments_pending_age_seconds, "service", "$1", "job", "(.+)")) > 300
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: Payments are waiting for a decision
+          description: The oldest one has waited {{ $value | humanizeDuration }}.
+          dashboard: "{{ $externalLabels.grafana }}/d/payments"
+          runbook: https://github.com/IsabelaaTeixeira/atalaia/blob/main/docs/runbooks/payments-stuck.md
+
+      # Silence looks the same as health in every other rule.
+      - alert: PaymentsUnknown
+        expr: absent_over_time(payments_pending_age_seconds{job="payments-api"}[5m])
+        for: 2m
+        labels: { severity: page, service: payments-api }
+        annotations:
+          summary: payments-api stopped reporting
+          description: Either it is down, it cannot reach its database, or the telemetry is broken.
+          dashboard: "{{ $externalLabels.grafana }}/d/payments"
+          runbook: https://github.com/IsabelaaTeixeira/atalaia/blob/main/docs/runbooks/payments-unknown.md

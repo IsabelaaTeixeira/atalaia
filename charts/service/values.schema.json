@@ -145,6 +145,76 @@
         ]
       }
     },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^(https?://.+)?$"
+        },
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]*$"
+        }
+      },
+      "if": {
+        "properties": {
+          "endpoint": {
+            "minLength": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "environment": {
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowFrom": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "connectTo": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "labels",
+              "port"
+            ],
+            "properties": {
+              "labels": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "namespace": {
+                "type": "string",
+                "minLength": 1
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          }
+        }
+      }
+    },
     "env": {
       "type": "object",
       "additionalProperties": {

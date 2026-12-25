@@ -6,6 +6,7 @@ x-telemetry: &telemetry
   OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
   OTEL_METRIC_EXPORT_INTERVAL: "5000"
   OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local
+  OTEL_GO_X_PER_SERIES_START_TIMESTAMPS: "true" # lets Prometheus count the first errors of an outage
 
 # ElasticMQ accepts any credentials. These are not secrets.
 x-aws: &aws

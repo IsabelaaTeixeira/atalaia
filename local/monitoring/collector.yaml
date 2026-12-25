@@ -1,0 +1,53 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  # Services only write to standard output. Docker sends each line here.
+  fluent_forward:
+    endpoint: 0.0.0.0:24224
+processors:
+  # Both services write one JSON object per line, with the same names for the common fields.
+  # A line in any other format, such as a crash, is kept as it came.
+  transform/logs:
+    error_mode: ignore
+    log_statements:
+      - set(log.attributes["service.name"], log.attributes["fluent.tag"])
+      - set(log.cache, ParseJSON(log.body)) where IsMatch(log.body, "^\\{")
+      - keep_keys(log.attributes, ["service.name"])
+      - merge_maps(log.attributes, log.cache, "insert") where log.cache["msg"] != nil
+      - set(log.body, log.cache["msg"]) where log.cache["msg"] != nil
+      - set(log.severity_text, ConvertCase(log.cache["level"], "lower")) where log.cache["level"] != nil
+      - set(log.trace_id.string, log.cache["trace_id"]) where log.cache["trace_id"] != nil
+      - set(log.span_id.string, log.cache["span_id"]) where log.cache["span_id"] != nil
+      # Already in fields of their own
+      - delete_matching_keys(log.attributes, "^(time|level|msg|service|trace_id|span_id)$")
+      - set(log.attributes["deployment.environment.name"], "local")
+  # Loki indexes only what identifies the source, never values such as a payment id.
+  groupbyattrs/logs:
+    keys: [service.name, deployment.environment.name]
+exporters:
+  otlp_http/prometheus:
+    endpoint: http://prometheus:9090/api/v1/otlp
+    sending_queue: &queue { batch: { flush_timeout: 1s } }
+  otlp_http/tempo:
+    endpoint: http://tempo:4318
+    sending_queue: *queue
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+    sending_queue: *queue
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp_http/tempo]
+    metrics:
+      receivers: [otlp]
+      exporters: [otlp_http/prometheus]
+    logs:
+      receivers: [fluent_forward]
+      processors: [transform/logs, groupbyattrs/logs]
+      exporters: [otlp_http/loki]
