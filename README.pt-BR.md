@@ -4,7 +4,7 @@
 
 Plataforma interna de desenvolvimento com SRE assistido por IA, sobre AWS e Kubernetes.
 
-> Em construção. Fase atual: 0, base do projeto.
+> Em construção. Fase atual: 1, serviços e integração contínua.
 
 ## Como começar
 
@@ -14,6 +14,14 @@ Requisitos: `terraform` 1.11 ou mais novo, `pre-commit` e `make`.
 make setup   # instala as verificações de commit
 make check   # formatação, segredos e validação
 make test    # testa a infraestrutura sem acessar a AWS
+```
+
+Para ver um pagamento passar pelos dois serviços de exemplo, com o Docker ligado:
+
+```bash
+make services-up     # cerca de 250 MB de memória
+make services-test   # aprovação, recusa, repetição, rastro e queda da fila
+make services-down
 ```
 
 Para rodar a plataforma em um Kubernetes local, com o Argo CD instalando tudo a partir do [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
@@ -31,7 +39,8 @@ Rode `make` para ver todos os comandos.
 | Caminho | Conteúdo |
 |---|---|
 | `terraform/00-base` | Base permanente: estado remoto, acesso do GitHub por OIDC e orçamento |
-| `local/cluster.yaml` | Cluster Kubernetes local |
+| `local` | Ambientes locais: Docker Compose com os dois serviços de exemplo e um cluster Kubernetes |
+| `tests` | Testes de ponta a ponta |
 | `charts/service` | Helm chart usado por todos os serviços. Veja os [exemplos](charts/service/examples) |
 | `docs/decisions` | Registros de decisão de arquitetura, em inglês |
 

@@ -4,7 +4,7 @@
 
 Internal developer platform with AI-assisted SRE, on AWS and Kubernetes. *Atalaia* is Portuguese for watchtower.
 
-> Work in progress. Current phase: 0, project base.
+> Work in progress. Current phase: 1, services and continuous integration.
 
 ## Getting started
 
@@ -14,6 +14,14 @@ Requirements: `terraform` 1.11 or newer, `pre-commit` and `make`.
 make setup   # installs the commit checks
 make check   # formatting, secrets and validation
 make test    # tests the infrastructure without reaching AWS
+```
+
+To see a payment go through both example services, with Docker running:
+
+```bash
+make services-up     # about 250 MB of memory
+make services-test   # approval, refusal, retry, tracing and a queue outage
+make services-down
 ```
 
 To run the platform on a local Kubernetes, with Argo CD installing everything from [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
@@ -31,7 +39,8 @@ Run `make` to see every command.
 | Path | Contents |
 |---|---|
 | `terraform/00-base` | Permanent base: remote state, GitHub access through OIDC and budget |
-| `local/cluster.yaml` | Local Kubernetes cluster |
+| `local` | Local environments: Docker Compose with both example services, and a Kubernetes cluster |
+| `tests` | End-to-end tests |
 | `charts/service` | Helm chart used by every service. See its [examples](charts/service/examples) |
 | `docs/decisions` | Architecture decision records |
 
