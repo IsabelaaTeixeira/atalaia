@@ -1,0 +1,71 @@
+# Team that owns the service. Required.
+team: ""
+
+image:
+  repository: "" # required
+  tag: "" # required: the commit that built the image
+
+# Command-line arguments. Empty means the image default.
+args: []
+
+# Number of copies. Ignored when autoscaling is on.
+replicas: 1
+
+autoscaling:
+  enabled: false
+  min: 2
+  max: 4
+  cpuPercent: 70
+
+# public: reachable by clients through the route. Leave it out in workers.
+# internal: probes and calls from other services. Never leaves the cluster.
+ports:
+  internal: 8081
+
+# Both paths are served on the internal port.
+probes:
+  liveness: "" # required
+  readiness: ""
+
+route:
+  enabled: false
+  host: ""
+  gateway:
+    name: public
+    namespace: gateway
+
+# Where to send metrics and traces, such as http://collector.monitoring:4318. Empty turns
+# telemetry off. The environment is then required, and identifies the origin of the data.
+telemetry:
+  endpoint: ""
+  environment: ""
+
+# Everything is blocked, except name resolution, the gateway when route is on, and what is here.
+network:
+  # Services of the same team that may call the internal port, by name.
+  allowFrom: []
+  # Where the service connects to. The namespace is optional, for example:
+  #   - { labels: { cnpg.io/cluster: payments-db }, port: 5432 }
+  #   - { labels: { app: collector }, namespace: monitoring, port: 4318 }
+  connectTo: []
+
+# Plain settings. Values must be text, so quote the numbers.
+env: {}
+
+# Settings read from a Secret, for example:
+#   DATABASE_URL: { name: payments-db-app, key: uri }
+secretEnv: {}
+
+# Runs once before each new version, for example `args: [migrate]`.
+migration:
+  args: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+# Time to finish the work in progress before the container is stopped.
+terminationGracePeriodSeconds: 30

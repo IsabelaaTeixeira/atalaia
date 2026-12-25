@@ -1,0 +1,56 @@
+# The namespace blocks everything. These rules open only what the service declares.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  {{- if or .Values.route.enabled .Values.network.allowFrom }}
+  ingress:
+    {{- if .Values.route.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.route.gateway.namespace }}
+      ports: [{ protocol: TCP, port: public }]
+    {{- end }}
+    {{- with .Values.network.allowFrom }}
+    - from:
+        {{- range . }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ . }}
+        {{- end }}
+      ports: [{ protocol: TCP, port: internal }]
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+  {{- include "service.egress" . | nindent 2 }}
+{{- if .Values.migration.args }}
+---
+# The migration runs before the rest is applied, so its rule has to arrive even earlier.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-migration
+  labels:
+    {{- include "service.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migration
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Release.Name }}
+      app.kubernetes.io/component: migration
+  policyTypes: [Egress]
+  {{- include "service.egress" . | nindent 2 }}
+{{- end }}

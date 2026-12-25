@@ -21,6 +21,7 @@ jobs:
           terraform_version: 1.17.3
       - run: pipx run pre-commit==4.7.0 run --all-files --show-diff-on-failure
       - run: make test
+      - run: make scan
 
   services:
     runs-on: ubuntu-latest
@@ -33,3 +34,34 @@ jobs:
       - run: make services-test
       - if: failure()
         run: make services-logs
+
+  chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.7
+      - run: make chart-test
+
+  observability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make rules-test
+      - run: make monitoring-up
+      - run: make monitoring-test
+      - if: failure()
+        run: docker compose -f local/compose.yaml -f local/monitoring.yaml logs --no-color --tail 60
+        env: # not used by this command, but the file requires them
+          PAYMENTS_API_IMAGE: none
+          AUTHORIZER_IMAGE: none

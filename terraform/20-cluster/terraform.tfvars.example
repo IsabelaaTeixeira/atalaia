@@ -1,0 +1,2 @@
+# Your current address: curl https://checkip.amazonaws.com
+admin_cidrs = ["203.0.113.7/32"]

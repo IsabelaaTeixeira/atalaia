@@ -1,4 +1,4 @@
-# Receives telemetry and prints it. Storage and dashboards arrive in phase 4.
+# Receives telemetry and prints it. monitoring.yaml replaces this file with one that stores it.
 receivers:
   otlp:
     protocols:
