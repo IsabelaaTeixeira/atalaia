@@ -16,6 +16,14 @@ make check   # formatação, segredos e validação
 make test    # testa a infraestrutura sem acessar a AWS
 ```
 
+Para rodar a plataforma em um Kubernetes local, com o Argo CD instalando tudo a partir do [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
+
+```bash
+make local        # precisa de cerca de 2 GB de memória livre, além de k3d, kubectl e helm
+make local-test   # um pagamento, sincronia com o Git e privilégios recusados
+make local-stop   # libera a memória; make local-start retoma
+```
+
 Rode `make` para ver todos os comandos.
 
 ## Estrutura
@@ -23,6 +31,7 @@ Rode `make` para ver todos os comandos.
 | Caminho | Conteúdo |
 |---|---|
 | `terraform/00-base` | Base permanente: estado remoto, acesso do GitHub por OIDC e orçamento |
+| `local/cluster.yaml` | Cluster Kubernetes local |
 | `charts/service` | Helm chart usado por todos os serviços. Veja os [exemplos](charts/service/examples) |
 | `docs/decisions` | Registros de decisão de arquitetura, em inglês |
 

@@ -1,0 +1,24 @@
+# Local Kubernetes, small enough for a machine with 8 GB of RAM.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: atalaia
+image: rancher/k3s:v1.36.8-k3s1
+servers: 1
+agents: 0
+kubeAPI:
+  hostIP: 127.0.0.1
+options:
+  k3d:
+    wait: true
+    timeout: 120s
+    disableLoadbalancer: true
+  k3s:
+    extraArgs:
+      # The platform brings its own entrance, and nothing here scales by CPU yet.
+      - { arg: --disable=traefik, nodeFilters: ["server:*"] }
+      - { arg: --disable=servicelb, nodeFilters: ["server:*"] }
+      - { arg: --disable=metrics-server, nodeFilters: ["server:*"] }
+      - { arg: --secrets-encryption, nodeFilters: ["server:*"] }
+  runtime:
+    serversMemory: 2560m

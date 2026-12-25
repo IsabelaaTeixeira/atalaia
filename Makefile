@@ -37,3 +37,40 @@ chart-test: ## Test the Helm chart and validate its examples
 	@for example in charts/service/examples/*.yaml; do \
 		echo "$$example"; helm template example charts/service --values $$example | $(KUBECONFORM) || exit 1; \
 	done
+
+.PHONY: local local-test local-status local-ui local-api local-stop local-start local-down
+CLUSTER := k3d-atalaia
+KUBECTL := kubectl --context $(CLUSTER)
+# Branch of atalaia-gitops that holds the root application.
+GITOPS_REVISION ?= main
+GITOPS_ROOT := https://raw.githubusercontent.com/IsabelaaTeixeira/atalaia-gitops/$(GITOPS_REVISION)/clusters/local/root.yaml
+
+local: ## Create the local cluster and let Argo CD install the rest from Git
+	k3d cluster list atalaia >/dev/null 2>&1 || k3d cluster create --config local/cluster.yaml
+	helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.14 \
+		--kube-context $(CLUSTER) --namespace argocd --create-namespace --values local/argocd-values.yaml --wait --timeout 5m
+	$(KUBECTL) apply -f $(GITOPS_ROOT)
+	@echo "Argo CD is installing the rest. Follow it with: make local-status"
+
+local-test: ## Check the local cluster: payments, sync with Git and refused privileges
+	python3 tests/local_cluster.py
+
+local-status: ## Show what Argo CD manages and whether it matches Git
+	$(KUBECTL) get applications -n argocd
+	$(KUBECTL) get pods -A
+
+local-ui: ## Open Argo CD at http://localhost:8090 (user admin)
+	@echo "Password: $$($(KUBECTL) get secret -n argocd argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)"
+	$(KUBECTL) port-forward -n argocd service/argocd-server 8090:80
+
+local-api: ## Make payments-api reachable at http://localhost:8080
+	$(KUBECTL) port-forward -n payments-dev service/payments-api 8080:8080
+
+local-stop: ## Pause the local cluster and free its memory
+	k3d cluster stop atalaia
+
+local-start: ## Resume the local cluster
+	k3d cluster start atalaia
+
+local-down: ## Delete the local cluster and everything in it
+	k3d cluster delete atalaia
