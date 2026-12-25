@@ -25,7 +25,7 @@ x-hardening: &hardening
 
 services:
   db:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     environment: { POSTGRES_PASSWORD: local, POSTGRES_DB: payments }
     volumes: ["db:/var/lib/postgresql"]
     mem_limit: 256m
