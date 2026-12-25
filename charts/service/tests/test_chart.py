@@ -128,6 +128,17 @@ class Environment(unittest.TestCase):
             {"name": "DATABASE_URL", "valueFrom": {"secretKeyRef": {"name": "db-app", "key": "uri"}}},
         ])
 
+    def test_telemetry_is_off_without_an_endpoint(self):
+        self.assertNotIn("env", container(render(API)))
+
+    def test_telemetry_settings_come_from_the_platform(self):
+        values = merge(API, {"telemetry": {"endpoint": "http://collector:4318", "environment": "dev"}})
+        self.assertEqual(container(render(values))["env"], [
+            {"name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": "http://collector:4318"},
+            {"name": "OTEL_RESOURCE_ATTRIBUTES", "value": "deployment.environment.name=dev"},
+            {"name": "OTEL_GO_X_PER_SERIES_START_TIMESTAMPS", "value": "true"},
+        ])
+
 
 class Scaling(unittest.TestCase):
     def test_fixed_replicas(self):
@@ -185,6 +196,8 @@ class Validation(unittest.TestCase):
             "unknown option": {"replica": 2},
             "no replicas": {"replicas": 0},
             "number as text variable": {"env": {"LIMIT": 5}},
+            "telemetry without environment": {"telemetry": {"endpoint": "http://collector:4318"}},
+            "telemetry without scheme": {"telemetry": {"endpoint": "collector:4318", "environment": "dev"}},
             "autoscaling upside down": {"autoscaling": {"enabled": True, "min": 5, "max": 2}},
         }
         for name, change in cases.items():

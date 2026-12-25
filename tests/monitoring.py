@@ -62,6 +62,11 @@ def compose(*arguments: str) -> None:
 
 
 class Monitoring(unittest.TestCase):
+    def age(self) -> float:
+        """Seconds since the first metric of payments-api."""
+        [first] = query("time() - min_over_time(timestamp(payments_pending_age_seconds)[10m:1s])")
+        return float(first["value"][1])
+
     def test_1_healthy_traffic_reaches_every_objective(self):
         for _ in range(20):
             self.assertEqual(pay(), 201)
@@ -93,10 +98,15 @@ class Monitoring(unittest.TestCase):
                 self.assertTrue(query(expression), expression)
 
     def test_3_an_outage_sends_one_notification_that_leads_to_the_trace(self):
+        # A counter that starts with the process hides this problem while the process is new.
+        wait_for("payments-api running for longer than the window", lambda: self.age() > 45)
         compose("stop", "db")
         self.addCleanup(compose, "start", "db")
         failures = [pay() for _ in range(10)]
         self.assertTrue(all(status >= 500 for status in failures), failures)
+
+        errors = 'http_server_request_duration_seconds_count{http_response_status_code="500"}'
+        wait_for("the first errors in a short window", lambda: query(f"sum(rate({errors}[30s])) > 0"), 25)
 
         def groups():
             return get(f"{ALERTMANAGER}/api/v2/alerts/groups", inhibited="false", silenced="false")

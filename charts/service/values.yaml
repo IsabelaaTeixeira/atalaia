@@ -34,6 +34,12 @@ route:
     name: public
     namespace: gateway
 
+# Where to send metrics and traces, such as http://collector.monitoring:4318. Empty turns
+# telemetry off. The environment is then required, and identifies the origin of the data.
+telemetry:
+  endpoint: ""
+  environment: ""
+
 # Plain settings. Values must be text, so quote the numbers.
 env: {}
 

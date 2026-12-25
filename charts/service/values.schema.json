@@ -145,6 +145,34 @@
         ]
       }
     },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^(https?://.+)?$"
+        },
+        "environment": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]*$"
+        }
+      },
+      "if": {
+        "properties": {
+          "endpoint": {
+            "minLength": 1
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "environment": {
+            "minLength": 1
+          }
+        }
+      }
+    },
     "env": {
       "type": "object",
       "additionalProperties": {

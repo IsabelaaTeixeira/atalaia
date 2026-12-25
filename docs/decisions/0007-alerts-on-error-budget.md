@@ -35,6 +35,6 @@ Alertmanager groups alerts by service and hides the ones that another already ex
 ## Consequences
 
 - With little traffic, a single error can call someone. Acceptable in a laboratory. A real low-traffic service would need a minimum number of requests.
-- `rate()` ignores the first value of a new counter, so the first errors of an outage would be lost. Prometheus runs with `st-storage` and `use-start-timestamps`, both still experimental, to count them.
+- `rate()` ignores the first value of a new counter, so the first errors of an outage would be lost. Two settings solve it together, and both are still experimental: Prometheus uses the start time of each series (`st-storage`, `use-start-timestamps`), and the Go SDK reports it (`OTEL_GO_X_PER_SERIES_START_TIMESTAMPS`). Without the second, the start time is that of the process, and the problem only seems solved while the process is new.
 - The alert rules have tests with invented failures, and `make monitoring-test` breaks the database for real.
 - Logs are not collected yet. They arrive with the cluster, together with Loki.
