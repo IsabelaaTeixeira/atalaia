@@ -59,8 +59,8 @@ make monitoring-down
 Para rodar a plataforma em um Kubernetes local, com o Argo CD instalando tudo a partir do [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
 
 ```bash
-make local        # precisa de cerca de 2 GB de memória livre, além de k3d, kubectl e helm
-make local-test   # um pagamento, sincronia com o Git e privilégios recusados
+make local        # precisa de 2,5 GB de memória livre, além de k3d, kubectl e helm
+make local-test   # um pagamento, sincronia com o Git, políticas e regras de rede
 make local-stop   # libera a memória; make local-start retoma
 ```
 

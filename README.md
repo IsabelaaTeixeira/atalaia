@@ -59,8 +59,8 @@ make monitoring-down
 To run the platform on a local Kubernetes, with Argo CD installing everything from [atalaia-gitops](https://github.com/IsabelaaTeixeira/atalaia-gitops):
 
 ```bash
-make local        # needs about 2 GB of free memory, plus k3d, kubectl and helm
-make local-test   # a payment, sync with Git and refused privileges
+make local        # needs 2.5 GB of free memory, plus k3d, kubectl and helm
+make local-test   # a payment, sync with Git, policies and network rules
 make local-stop   # frees the memory; make local-start resumes
 ```
 
