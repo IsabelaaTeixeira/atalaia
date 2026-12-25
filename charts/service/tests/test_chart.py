@@ -62,7 +62,7 @@ class Defaults(unittest.TestCase):
         self.api = render(API)
 
     def test_only_the_basic_resources_are_created(self):
-        self.assertEqual(set(self.api), {"Deployment", "Service", "ServiceAccount"})
+        self.assertEqual(set(self.api), {"Deployment", "Service", "ServiceAccount", "NetworkPolicy"})
 
     def test_image_is_fixed_by_tag(self):
         self.assertEqual(container(self.api)["image"], "ghcr.io/example/api:abc123")
@@ -187,6 +187,73 @@ class Migration(unittest.TestCase):
         self.assertNotIn("serviceAccountName", job["spec"]["template"]["spec"])
 
 
+class Network(unittest.TestCase):
+    def policy(self, changes: dict) -> dict:
+        return render(merge(API, changes))["NetworkPolicy"]["spec"]
+
+    def test_nothing_is_reachable_unless_declared(self):
+        spec = self.policy({})
+        self.assertEqual(sorted(spec["policyTypes"]), ["Egress", "Ingress"])
+        self.assertEqual(spec["ingress"], [])
+        self.assertEqual(spec["podSelector"]["matchLabels"], {"app.kubernetes.io/name": "api"})
+
+    def test_only_name_resolution_leaves_by_default(self):
+        [dns] = self.policy({})["egress"]
+        self.assertEqual({(p["protocol"], p["port"]) for p in dns["ports"]}, {("UDP", 53), ("TCP", 53)})
+        self.assertEqual(
+            dns["to"][0]["namespaceSelector"]["matchLabels"], {"kubernetes.io/metadata.name": "kube-system"}
+        )
+
+    def test_the_gateway_reaches_only_the_public_port(self):
+        [rule] = self.policy({"route": {"enabled": True, "host": "api.example"}})["ingress"]
+        self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": "public"}])
+        self.assertEqual(
+            rule["from"], [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "gateway"}}}]
+        )
+
+    def test_declared_services_reach_only_the_internal_port(self):
+        [rule] = self.policy({"network": {"allowFrom": ["worker"]}})["ingress"]
+        self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": "internal"}])
+        self.assertEqual(
+            rule["from"], [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": "worker"}}}]
+        )
+
+    def test_connections_out(self):
+        _, database, collector = self.policy({"network": {"connectTo": [
+            {"labels": {"cnpg.io/cluster": "db"}, "port": 5432},
+            {"labels": {"app": "collector"}, "namespace": "monitoring", "port": 4318},
+        ]}})["egress"]
+        self.assertEqual(database, {
+            "to": [{"podSelector": {"matchLabels": {"cnpg.io/cluster": "db"}}}],
+            "ports": [{"protocol": "TCP", "port": 5432}],
+        })
+        self.assertEqual(collector["to"], [{
+            "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}},
+            "podSelector": {"matchLabels": {"app": "collector"}},
+        }])
+
+    def test_the_migration_has_its_own_policy_created_before_it(self):
+        values = merge(API, {
+            "migration": {"args": ["migrate"]},
+            "network": {"allowFrom": ["worker"], "connectTo": [{"labels": {"app": "db"}, "port": 5432}]},
+        })
+        rendered = [doc for doc in yaml.safe_load_all(helm(values).stdout) if doc]
+        [policy] = [d for d in rendered if d["metadata"]["name"] == "api-migration" and d["kind"] == "NetworkPolicy"]
+        [job] = [d for d in rendered if d["kind"] == "Job"]
+        self.assertEqual(policy["metadata"]["annotations"]["helm.sh/hook"], job["metadata"]["annotations"]["helm.sh/hook"])
+        self.assertLess(int(policy["metadata"]["annotations"]["helm.sh/hook-weight"]), 0)
+        self.assertNotIn("ingress", policy["spec"])
+        self.assertEqual(len(policy["spec"]["egress"]), 2)
+        selected, labels = policy["spec"]["podSelector"]["matchLabels"], job["spec"]["template"]["metadata"]["labels"]
+        self.assertEqual({k: labels.get(k) for k in selected}, selected)
+
+    def test_the_service_never_sends_requests_to_the_migration(self):
+        rendered = render(merge(API, {"migration": {"args": ["migrate"]}}))
+        selector = rendered["Service"]["spec"]["selector"]
+        labels = rendered["Job"]["spec"]["template"]["metadata"]["labels"]
+        self.assertNotEqual({k: labels.get(k) for k in selector}, selector)
+
+
 class Validation(unittest.TestCase):
     def test_mistakes_are_refused(self):
         cases = {
@@ -198,6 +265,7 @@ class Validation(unittest.TestCase):
             "number as text variable": {"env": {"LIMIT": 5}},
             "telemetry without environment": {"telemetry": {"endpoint": "http://collector:4318"}},
             "telemetry without scheme": {"telemetry": {"endpoint": "collector:4318", "environment": "dev"}},
+            "connection to everything": {"network": {"connectTo": [{"labels": {}, "port": 5432}]}},
             "autoscaling upside down": {"autoscaling": {"enabled": True, "min": 5, "max": 2}},
         }
         for name, change in cases.items():
