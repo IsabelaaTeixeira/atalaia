@@ -1,6 +1,8 @@
 # Apart from the other tests because it covers days, so it evaluates less often.
 rule_files: [/rules/slo.yaml]
 evaluation_interval: 10m
+# Without a fixed order, the alerts may run before the rates that they read.
+group_eval_order: [payments-api-availability, payments-api-latency, payment-queue-time, error-budget]
 
 tests:
   - name: a slow leak opens a ticket instead of paging
