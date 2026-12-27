@@ -131,6 +131,11 @@ class LocalCluster(unittest.TestCase):
     def test_unknown_image_is_refused(self):
         self.assertIn("Image not allowed: nginx:1.31", self.refusal(pod("intruder", image="nginx:1.31")))
 
+    def test_unsigned_image_is_refused(self):
+        # One of ours, published before the pipeline started to sign
+        old = "ghcr.io/isabelaateixeira/atalaia-authorizer:efe2dc06b4e1042395b1f239db7692f7ac1a3662"
+        self.assertIn("was not signed by the shared pipeline", self.refusal(pod("intruder", image=old)))
+
     def test_pod_without_its_team_is_refused(self):
         self.assertIn("atalaia/team is required", self.refusal(pod("intruder", labels={})))
         self.assertIn("atalaia/team is required", self.refusal(pod("intruder", labels={"atalaia/team": "fraud"})))

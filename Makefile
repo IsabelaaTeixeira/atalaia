@@ -39,8 +39,6 @@ scan: ## Look for insecure settings in Terraform and in the Helm chart
 		--helm-values charts/service/examples/api.yaml .
 
 services-up: ## Run both services with Docker Compose
-	docker image inspect $(PAYMENTS_API_IMAGE) >/dev/null 2>&1 || docker build -t $(PAYMENTS_API_IMAGE) \
-		https://github.com/IsabelaaTeixeira/atalaia-payments-api.git#$(PAYMENTS_COMMIT)
 	$(SERVICES) up -d --wait
 
 services-test: ## Send payments through both services and check the results
@@ -56,8 +54,6 @@ services-down: ## Stop the services and erase their data
 MONITORING := $(SERVICES) -f local/monitoring.yaml
 
 monitoring-up: ## Run both services with metrics, traces, logs, alerts and dashboards
-	docker image inspect $(PAYMENTS_API_IMAGE) >/dev/null 2>&1 || docker build -t $(PAYMENTS_API_IMAGE) \
-		https://github.com/IsabelaaTeixeira/atalaia-payments-api.git#$(PAYMENTS_COMMIT)
 	$(MONITORING) up -d --wait
 	@echo "Dashboard: http://localhost:3000"
 

@@ -1,7 +1,6 @@
 # Images used by local/compose.yaml, fixed by commit. Override them to try a local build:
 #   make services-up PAYMENTS_API_IMAGE=payments-api:dev AUTHORIZER_IMAGE=authorizer:dev
-export AUTHORIZER_IMAGE ?= ghcr.io/isabelaateixeira/atalaia-authorizer:efe2dc06b4e1042395b1f239db7692f7ac1a3662
-
-# payments-api has no published image yet, so `make services-up` builds this commit.
-PAYMENTS_COMMIT := bc7dc0ee353dabd609892fae335fb08d2df71ae8
-export PAYMENTS_API_IMAGE ?= payments-api:$(PAYMENTS_COMMIT)
+PAYMENTS_COMMIT := 9d00cfd6e9f51d40bc7d84f34b91f3726430a0ae
+AUTHORIZER_COMMIT := dfc99ef8519ad65ed7baca44c5127af3e2b3c92d
+export PAYMENTS_API_IMAGE ?= ghcr.io/isabelaateixeira/atalaia-payments-api:$(PAYMENTS_COMMIT)
+export AUTHORIZER_IMAGE ?= ghcr.io/isabelaateixeira/atalaia-authorizer:$(AUTHORIZER_COMMIT)
