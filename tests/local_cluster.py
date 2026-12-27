@@ -82,19 +82,29 @@ def forward(service: str, port: int) -> Iterator[str]:
             process.terminate()
 
 
-class LocalCluster(unittest.TestCase):
-    def test_everything_matches_git(self):
-        def pending() -> list[str]:
-            apps = json.loads(kubectl("get", "applications", "-n", "argocd", "-o", "json"))["items"]
-            return [
-                app["metadata"]["name"] for app in apps
-                if app["status"]["sync"]["status"] != "Synced" or app["status"]["health"]["status"] != "Healthy"
-            ]
+def not_ready() -> list[str]:
+    """Applications that are missing, or that do not match Git and work yet."""
+    found = json.loads(kubectl("get", "applications", "-n", "argocd", "-o", "json"))["items"]
+    status = {app["metadata"]["name"]: app.get("status", {}) for app in found}
+    # The first application creates the others little by little, and each starts without a status.
+    names = status.keys() | {"authorizer-dev", "payments-api-dev", "policies"}
+    return sorted(
+        name for name in names
+        if status.get(name, {}).get("sync", {}).get("status") != "Synced"
+        or status[name].get("health", {}).get("status") != "Healthy"
+    )
 
+
+class LocalCluster(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
         try:
-            eventually(lambda: not pending(), 300)  # the first installation takes minutes
+            eventually(lambda: not not_ready(), 420)  # the first installation takes minutes
         except AssertionError:
-            self.fail(f"not synced or not healthy: {pending()}")
+            raise AssertionError(f"not synced or not healthy: {not_ready()}") from None
+
+    def test_everything_matches_git(self):
+        self.assertEqual(not_ready(), [])
 
     def test_payment_is_approved(self):
         body = {"amount_cents": 1, "currency": "BRL", "payer_id": "payer-1", "merchant_id": "merchant-1"}
@@ -130,6 +140,11 @@ class LocalCluster(unittest.TestCase):
 
     def test_unknown_image_is_refused(self):
         self.assertIn("Image not allowed: nginx:1.31", self.refusal(pod("intruder", image="nginx:1.31")))
+
+    def test_unsigned_image_is_refused(self):
+        # One of ours, published before the pipeline started to sign
+        old = "ghcr.io/isabelaateixeira/atalaia-authorizer:efe2dc06b4e1042395b1f239db7692f7ac1a3662"
+        self.assertIn("was not signed by the shared pipeline", self.refusal(pod("intruder", image=old)))
 
     def test_pod_without_its_team_is_refused(self):
         self.assertIn("atalaia/team is required", self.refusal(pod("intruder", labels={})))

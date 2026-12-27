@@ -24,6 +24,8 @@ applicationSet:
     requests: { cpu: 10m, memory: 48Mi }
     limits: { memory: 128Mi }
 redis:
+  # The default registry, Amazon ECR Public, limits anonymous downloads and refused the machines of GitHub.
+  image: { repository: docker.io/library/redis }
   resources:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
