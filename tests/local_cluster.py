@@ -82,19 +82,29 @@ def forward(service: str, port: int) -> Iterator[str]:
             process.terminate()
 
 
-class LocalCluster(unittest.TestCase):
-    def test_everything_matches_git(self):
-        def pending() -> list[str]:
-            apps = json.loads(kubectl("get", "applications", "-n", "argocd", "-o", "json"))["items"]
-            return [
-                app["metadata"]["name"] for app in apps
-                if app["status"]["sync"]["status"] != "Synced" or app["status"]["health"]["status"] != "Healthy"
-            ]
+def not_ready() -> list[str]:
+    """Applications that are missing, or that do not match Git and work yet."""
+    found = json.loads(kubectl("get", "applications", "-n", "argocd", "-o", "json"))["items"]
+    status = {app["metadata"]["name"]: app.get("status", {}) for app in found}
+    # The first application creates the others little by little, and each starts without a status.
+    names = status.keys() | {"authorizer-dev", "payments-api-dev", "policies"}
+    return sorted(
+        name for name in names
+        if status.get(name, {}).get("sync", {}).get("status") != "Synced"
+        or status[name].get("health", {}).get("status") != "Healthy"
+    )
 
+
+class LocalCluster(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
         try:
-            eventually(lambda: not pending(), 300)  # the first installation takes minutes
+            eventually(lambda: not not_ready(), 420)  # the first installation takes minutes
         except AssertionError:
-            self.fail(f"not synced or not healthy: {pending()}")
+            raise AssertionError(f"not synced or not healthy: {not_ready()}") from None
+
+    def test_everything_matches_git(self):
+        self.assertEqual(not_ready(), [])
 
     def test_payment_is_approved(self):
         body = {"amount_cents": 1, "currency": "BRL", "payer_id": "payer-1", "merchant_id": "merchant-1"}
